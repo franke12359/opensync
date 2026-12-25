@@ -6,7 +6,9 @@ Release-Ablauf nicht manuell gebaut oder hochgeladen werden.
 
 ## Release auslösen
 
-Einen Versions-Tag pushen:
+Die Version wird ausschließlich in [`version.properties`](version.properties) festgelegt. Dort
+müssen `versionName` und ein gegenüber vorherigen Veröffentlichungen erhöhter `versionCode`
+aktualisiert werden. Anschließend den passenden Tag pushen (kleines `v` wird empfohlen):
 
 ```bash
 git tag v1.3
@@ -14,18 +16,19 @@ git push origin v1.3
 ```
 
 Der Workflow baut ein signiertes Release-APK und veröffentlicht es als GitHub Release mit
-automatisch erzeugten Release Notes. Alternativ lässt sich unter **Actions → Release APK → Run
-workflow** eine Versionsnummer wie `1.3` angeben.
+automatisch erzeugten Release Notes. Der Tag löst den Workflow aus und muss zu `versionName` in
+`version.properties` passen; Tags mit kleinem oder großem `v` werden akzeptiert. Alternativ lässt
+sich der Workflow unter **Actions → Release APK → Run workflow** ohne separate Versionsangabe
+starten; auch dann verwendet er ausschließlich `version.properties`.
 
 ## Versionierung
 
-- `versionName` wird aus dem Tag übernommen (`v1.3` wird zu `1.3`).
-- `versionCode` wird nach `major * 10000 + minor * 100 + patch` berechnet. Zum Beispiel ergeben
-  `1.3` den Wert `10300` und `1.3.1` den Wert `10301`.
-- `version.properties` gilt für lokale Builds. Im Release-Workflow überschreiben die Gradle-
-  Parameter `-PversionName` und `-PversionCode` diese Werte.
-- Versions-Tags müssen so gewählt werden, dass der resultierende `versionCode` gegenüber bereits
-  veröffentlichten Builds steigt.
+- `versionName` und `versionCode` in `version.properties` sind die einzigen Definitionen und gelten
+  unverändert für lokale Builds und CI-Releases.
+- Der Release-Tag ist kein zusätzlicher Versionswert: Er muss `v<versionName>` oder
+  `V<versionName>` entsprechen.
+- `versionCode` muss bei jeder Veröffentlichung gegenüber dem vorherigen Release steigen, damit
+  Android das APK als Update akzeptiert.
 
 ## Signierung
 

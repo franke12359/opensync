@@ -112,7 +112,9 @@ class OneDriveProvider(
         requestString("PATCH", itemUrl(fromRel), body.toRequestBody(JSON))
     }
 
-    override fun download(relPath: String, dest: File) {
+    override fun download(relPath: String, dest: File) = download(relPath, dest, null)
+
+    override fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
         val url = itemUrl(relPath, "/content")
         for (attempt in 0..1) {
             val req = Request.Builder().url(url).header("Authorization", "Bearer ${token()}").get().build()
@@ -120,7 +122,9 @@ class OneDriveProvider(
             try {
                 if (resp.code == 401 && attempt == 0) { accessToken = null; continue }
                 if (!resp.isSuccessful) throw IOException("OneDrive download ${resp.code} for $relPath")
-                dest.outputStream().use { out -> resp.body!!.byteStream().copyTo(out) }
+                dest.outputStream().use { out ->
+                    resp.body!!.byteStream().use { it.copyToWithProgress(out, onProgress) }
+                }
                 return
             } finally { resp.close() }
         }

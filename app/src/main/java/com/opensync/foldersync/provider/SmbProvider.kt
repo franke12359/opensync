@@ -259,7 +259,9 @@ class SmbProvider(
         }
     }
 
-    override fun download(relPath: String, dest: File) {
+    override fun download(relPath: String, dest: File) = download(relPath, dest, null)
+
+    override fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
         withReconnect {
             val (share, inPath) = resolve(relPath)
             if (share == null) throw IOException("Not a file: $relPath")
@@ -272,7 +274,9 @@ class SmbProvider(
                 null
             )
             try {
-                f.inputStream.use { input -> dest.outputStream().use { out -> input.copyTo(out) } }
+                f.inputStream.use { input ->
+                    dest.outputStream().use { out -> input.copyToWithProgress(out, onProgress) }
+                }
             } finally {
                 f.close()
             }

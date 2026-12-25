@@ -5,9 +5,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.opensync.foldersync.ui.common.verticalScrollbar
@@ -17,12 +20,14 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Card
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -31,6 +36,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,6 +93,7 @@ fun FolderPairsScreen(
 ) {
     val pairs by vm.pairs.collectAsState()
     val activeSyncs by vm.activeSyncs.collectAsState()
+    val showExplanations = remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -103,6 +111,12 @@ fun FolderPairsScreen(
         }
     ) { inner ->
         Column(Modifier.padding(inner).fillMaxSize()) {
+            OutlinedButton(
+                onClick = { showExplanations.value = true },
+                modifier = Modifier.align(Alignment.End).padding(horizontal = 16.dp)
+            ) {
+                Text("Explanations")
+            }
             StoragePermissionBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             if (pairs.isEmpty()) {
                 EmptyMessage(
@@ -130,6 +144,44 @@ fun FolderPairsScreen(
                 }
             }
         }
+    }
+
+    if (showExplanations.value) {
+        AlertDialog(
+            onDismissRequest = { showExplanations.value = false },
+            title = { Text("Status explanations") },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    StatusExplanation("Starting…", "The sync has started and is connecting to the selected folders.")
+                    StatusExplanation("Scanning…", "OpenSync is listing both folders and comparing their files. The number of files to process is not known yet.")
+                    StatusExplanation("↑ filename", "The file is being copied from the phone's local folder to the remote folder, for example during a backup.")
+                    StatusExplanation("↓ filename", "The file is being copied from the remote folder to the phone's local folder.")
+                    StatusExplanation("Delete orphans: On / Off", "Shows whether missing files are deleted at the destination. In Backup mode, deletion is always off so files removed from the phone remain on the remote target.")
+                    StatusExplanation("xx% current file", "Approximate progress for the file shown above. It covers transfer and integrity verification; it is separate from the overall progress bar.")
+                    StatusExplanation("n / total files", "The current position in the files being processed. This is an overall count, not the percentage of the current file.")
+                    StatusExplanation("Copied…, deleted…, conflict(s)", "Summary of the completed sync. In Backup mode, files deleted on the phone are not deleted from the remote folder.")
+                    StatusExplanation("Error: …", "The sync could not complete. The text after the prefix gives the reported reason; check the folder access, connection, or account settings.")
+                    StatusExplanation("Not synced", "No completed sync status has been recorded for this folder pair yet.")
+                    StatusExplanation("Folder pair name", "Tap a folder pair name to open that pair's settings page.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showExplanations.value = false }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun StatusExplanation(label: String, description: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.titleSmall)
+        Text(description, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -162,10 +214,13 @@ private fun FolderPairCard(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                "${modeLabel(pair)}  ${directionArrow(pair)} ${remoteLabel(pair)}",
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                listOfNotNull(modeLabel(pair), "${directionArrow(pair)} ${remoteLabel(pair)}")
+                    .joinToString("  "),
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                "Delete orphans: ${if (deleteOrphansEnabled(pair)) "On" else "Off"}",
+                style = MaterialTheme.typography.bodySmall
             )
             Text(
                 "⏱  ${scheduleLabel(pair)}",
@@ -183,9 +238,7 @@ private fun FolderPairCard(
                         "${formatTimestamp(pair.lastSyncTime)}  •  ${pair.lastStatus.ifBlank { "Not synced" }}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = onSync) {
                         Icon(Icons.Filled.PlayArrow, contentDescription = "Sync now")
@@ -209,13 +262,12 @@ private fun ActiveSyncSection(active: ActiveSync, onCancel: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(
                     active.message.ifBlank { "Syncing…" },
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    style = MaterialTheme.typography.labelMedium
                 )
                 val counts = if (active.total > 0) "${active.done} / ${active.total} files" else "Scanning…"
                 Text(
-                    counts,
+                    listOfNotNull(active.filePercent?.let { "$it% current file" }, counts)
+                        .joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -225,11 +277,14 @@ private fun ActiveSyncSection(active: ActiveSync, onCancel: () -> Unit) {
     }
 }
 
-private fun modeLabel(pair: FolderPair): String = when (pair.syncMode) {
+private fun modeLabel(pair: FolderPair): String? = when (pair.syncMode) {
     SyncMode.BACKUP -> "Backup"
     SyncMode.TWO_WAY -> "Two-way sync"
-    SyncMode.LEGACY -> "Previous: ${pair.direction.label}"
+    SyncMode.LEGACY -> null
 }
+
+private fun deleteOrphansEnabled(pair: FolderPair): Boolean =
+    pair.syncMode != SyncMode.BACKUP && pair.deleteOrphans
 
 private fun directionArrow(pair: FolderPair): String = when (pair.syncMode) {
     SyncMode.BACKUP -> "↑"

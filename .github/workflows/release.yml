@@ -1,16 +1,13 @@
 name: Release APK
 
-# Push a tag like v1.2 (or run manually) to build a signed release APK and publish a GitHub
-# Release with it attached. The in-app updater then picks it up automatically.
+# Push a tag matching version.properties (for example v1.4) to build and publish a signed APK.
+# version.properties is the sole version source; the tag only triggers and labels the release.
 on:
   push:
     tags:
       - 'v*'
+      - 'V*'
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version name, e.g. 1.2'
-        required: true
 
 permissions:
   contents: write
@@ -24,17 +21,24 @@ jobs:
       - name: Determine version
         id: version
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            NAME="${{ github.event.inputs.version }}"
-          else
-            NAME="${GITHUB_REF_NAME}"
+          NAME="$(sed -n 's/^versionName=//p' version.properties)"
+          CODE="$(sed -n 's/^versionCode=//p' version.properties)"
+          if [ -z "$NAME" ] || [ -z "$CODE" ]; then
+            echo "::error::versionName and versionCode must be defined in version.properties."
+            exit 1
           fi
-          NAME="${NAME#v}"
-          IFS='.' read -r MA MI PA <<< "$NAME"
-          CODE=$(( ${MA:-0} * 10000 + ${MI:-0} * 100 + ${PA:-0} ))
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="v$NAME"
+          else
+            TAG="$GITHUB_REF_NAME"
+            if [ "$TAG" != "v$NAME" ] && [ "$TAG" != "V$NAME" ]; then
+              echo "::error::Tag $TAG does not match versionName $NAME in version.properties."
+              exit 1
+            fi
+          fi
           echo "name=$NAME"  >> "$GITHUB_OUTPUT"
-          echo "code=$CODE"  >> "$GITHUB_OUTPUT"
-          echo "tag=v$NAME"  >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG"  >> "$GITHUB_OUTPUT"
           echo "Building version $NAME (versionCode $CODE)"
 
       - uses: actions/setup-java@v4
@@ -74,10 +78,7 @@ jobs:
       - name: Build release APK
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleRelease \
-            -PversionName=${{ steps.version.outputs.name }} \
-            -PversionCode=${{ steps.version.outputs.code }} \
-            --console=plain --no-daemon
+          ./gradlew assembleRelease --console=plain --no-daemon
 
       - name: Stage APK
         run: cp app/build/outputs/apk/release/app-release.apk "opensync-${{ steps.version.outputs.name }}.apk"

@@ -1,6 +1,7 @@
 package com.opensync.foldersync.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import com.opensync.foldersync.ui.common.verticalScrollbar
@@ -30,6 +31,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -61,6 +63,7 @@ import com.opensync.foldersync.ui.pairs.FolderPairsScreen
 import com.opensync.foldersync.ui.settings.SettingsScreen
 import com.opensync.foldersync.ui.vault.VaultScreen
 import com.opensync.foldersync.update.AppPrefs
+import com.opensync.foldersync.update.AppUpdater
 import kotlinx.coroutines.launch
 
 private data class DrawerEntry(val route: String, val label: String, val icon: ImageVector)
@@ -256,11 +259,19 @@ private fun DrawerContent(currentRoute: String?, onNavigate: (String) -> Unit) {
     ModalDrawerSheet {
         val scrollState = rememberScrollState()
         Column(Modifier.verticalScrollbar(scrollState).verticalScroll(scrollState)) {
-            Text(
-                "OpenSync",
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(24.dp)
-            )
+            Row(
+                modifier = Modifier.padding(24.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("OpenSync", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    AppUpdater.currentVersion,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
             SectionLabel("Browse")
             DrawerRow("files", "Files", Icons.Filled.Folder, currentRoute, onNavigate)
             DrawerRow("gallery", "Gallery", Icons.Filled.PhotoLibrary, currentRoute, onNavigate)

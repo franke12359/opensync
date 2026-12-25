@@ -43,6 +43,12 @@ interface StorageProvider : Closeable {
     /** Download the remote file at [relPath] into local [dest]. */
     fun download(relPath: String, dest: File)
 
+    /** Download [relPath] and optionally report bytes received. */
+    fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
+        download(relPath, dest)
+        onProgress?.invoke(dest.length())
+    }
+
     /**
      * Upload local [src] to [relPath], creating parent dirs; sets mtime when supported.
      * [onProgress], if given, hears how many bytes have been sent so far.

@@ -8,10 +8,11 @@ import okio.ForwardingSink
 import okio.buffer
 import java.io.FilterInputStream
 import java.io.InputStream
+import java.io.OutputStream
 
 /**
- * Told how many bytes of an upload have been sent so far. Called on the uploading thread, often (every
- * few KB), so it should be cheap; it may count up from 0 again if the upload is retried.
+ * Reports cumulative bytes transferred. Called on the transfer thread, often every few KB, so it
+ * should be cheap; it may count up from 0 again if the transfer is retried.
  */
 typealias UploadProgress = (sent: Long) -> Unit
 
@@ -34,6 +35,20 @@ internal class ProgressInputStream(input: InputStream, private val onProgress: U
 /** Wraps [input] so reading it reports progress, or returns it unchanged when nobody is listening. */
 internal fun InputStream.reportingProgress(onProgress: UploadProgress?): InputStream =
     if (onProgress == null) this else ProgressInputStream(this, onProgress)
+
+/** Copies this stream while reporting the cumulative number of bytes received. */
+internal fun InputStream.copyToWithProgress(out: OutputStream, onProgress: UploadProgress?): Long {
+    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    var copied = 0L
+    while (true) {
+        val count = read(buffer)
+        if (count < 0) break
+        out.write(buffer, 0, count)
+        copied += count
+        onProgress?.invoke(copied)
+    }
+    return copied
+}
 
 /**
  * This body, reporting the bytes OkHttp writes of it. [alreadySent] is added to the count, for a

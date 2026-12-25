@@ -125,7 +125,9 @@ class DropboxProvider(
         )
     }
 
-    override fun download(relPath: String, dest: File) {
+    override fun download(relPath: String, dest: File) = download(relPath, dest, null)
+
+    override fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
         val arg = asciiEscape(JSONObject().put("path", dbxPath(relPath)).toString())
         for (attempt in 0..1) {
             val req = Request.Builder()
@@ -138,7 +140,9 @@ class DropboxProvider(
             try {
                 if (resp.code == 401 && attempt == 0) { accessToken = null; continue }
                 if (!resp.isSuccessful) throw IOException("Dropbox download ${resp.code}: ${resp.body?.string()?.take(200)}")
-                dest.outputStream().use { out -> resp.body!!.byteStream().copyTo(out) }
+                dest.outputStream().use { out ->
+                    resp.body!!.byteStream().use { it.copyToWithProgress(out, onProgress) }
+                }
                 return
             } finally { resp.close() }
         }

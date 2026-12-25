@@ -62,11 +62,11 @@ angepasst oder entfernt werden.
 
 ## Versionsverwaltung und Veröffentlichung
 
-Lokale Builds beziehen ihre Version aus [version.properties](version.properties). Die
-GitHub-Actions-Veröffentlichung wird dagegen durch einen Versions-Tag wie `v1.3` ausgelöst und
-setzt Version und `versionCode` aus diesem Tag. Details, Signierung und erforderliche CI-Secrets
-stehen in [RELEASING.md](RELEASING.md). Für ein Update einer installierten App müssen APKs mit
-demselben Signaturschlüssel signiert sein.
+Lokale Builds und GitHub-Actions-Veröffentlichungen beziehen `versionName` und `versionCode`
+ausschließlich aus [version.properties](version.properties). Ein passender Git-Tag wie `v1.4`
+löst den Release-Workflow lediglich aus und wird gegen diese Version geprüft. Details, Signierung
+und erforderliche CI-Secrets stehen in [RELEASING.md](RELEASING.md). Für ein Update einer
+installierten App müssen APKs mit demselben Signaturschlüssel signiert sein.
 
 ## Projektübersicht
 

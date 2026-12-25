@@ -111,7 +111,9 @@ class GoogleDriveProvider(
         folderCache.clear()
     }
 
-    override fun download(relPath: String, dest: File) {
+    override fun download(relPath: String, dest: File) = download(relPath, dest, null)
+
+    override fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
         val e = resolveEntry(relPath) ?: throw IOException("Drive: '$relPath' not found")
         val id = e.getString("id")
         for (attempt in 0..1) {
@@ -121,7 +123,9 @@ class GoogleDriveProvider(
             try {
                 if (resp.code == 401 && attempt == 0) { invalidateToken(); continue }
                 if (!resp.isSuccessful) throw IOException("Drive download ${resp.code} for $relPath")
-                dest.outputStream().use { out -> resp.body!!.byteStream().copyTo(out) }
+                dest.outputStream().use { out ->
+                    resp.body!!.byteStream().use { it.copyToWithProgress(out, onProgress) }
+                }
                 return
             } finally { resp.close() }
         }

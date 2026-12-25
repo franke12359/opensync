@@ -10,7 +10,8 @@ data class ActiveSync(
     val pairName: String,
     val message: String,
     val done: Int,
-    val total: Int
+    val total: Int,
+    val filePercent: Int? = null
 ) {
     val indeterminate: Boolean get() = total <= 0
     val fraction: Float get() = if (total <= 0) 0f else (done.toFloat() / total).coerceIn(0f, 1f)

@@ -7,17 +7,15 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
-// App version lives in version.properties so publishing a release is a one-line bump.
-// versionCode MUST strictly increase for each release, or Android won't treat it as an update.
+// version.properties is the sole source for the app version; do not supply separate CI overrides.
 val versionProps = Properties().apply {
     val f = rootProject.file("version.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
-// CI passes -PversionName / -PversionCode (derived from the git tag); local builds use the file.
-val appVersionCode = ((project.findProperty("versionCode") as String?)
-    ?: versionProps.getProperty("versionCode") ?: "1").trim().toInt()
-val appVersionName = ((project.findProperty("versionName") as String?)
-    ?: versionProps.getProperty("versionName") ?: "1.0").trim()
+val appVersionCode = versionProps.getProperty("versionCode")?.trim()?.toInt()
+    ?: error("versionCode must be defined in version.properties")
+val appVersionName = versionProps.getProperty("versionName")?.trim()
+    ?: error("versionName must be defined in version.properties")
 
 // Optional release signing. Create keystore.properties (git-ignored) to sign releases with
 // your own key; otherwise releases fall back to the debug key (fine for personal use).

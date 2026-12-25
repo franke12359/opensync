@@ -30,7 +30,7 @@ class RemoteNotesSyncTest {
         state = engine.run(state, null).newState
     }
 
-    private fun conflictCopies(dir: File) = dir.listFiles()!!.filter { "(conflict " in it.name }
+    private fun conflictCopies(dir: File) = dir.listFiles()!!.filter { "(conflict_" in it.name }
 
     @Test
     fun whenBothSidesEditANoteTheOlderVersionIsKeptAsAConflictCopyOnBothSides() {

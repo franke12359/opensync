@@ -139,12 +139,14 @@ class WebDavProvider(
         }
     }
 
-    override fun download(relPath: String, dest: File) {
+    override fun download(relPath: String, dest: File) = download(relPath, dest, null)
+
+    override fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
         val req = Request.Builder().url(url(relPath, dir = false)).get().authed().build()
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("WebDAV download failed: ${resp.code} for $relPath")
             val body = resp.body ?: throw IOException("Empty WebDAV response for $relPath")
-            dest.outputStream().use { out -> body.byteStream().copyTo(out) }
+            dest.outputStream().use { out -> body.byteStream().use { it.copyToWithProgress(out, onProgress) } }
         }
     }
 

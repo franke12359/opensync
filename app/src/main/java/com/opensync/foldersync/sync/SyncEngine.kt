@@ -5,6 +5,7 @@ import com.opensync.foldersync.data.FolderPair
 import com.opensync.foldersync.data.SyncMode
 import com.opensync.foldersync.data.SyncDirection
 import com.opensync.foldersync.data.SyncStateEntry
+import com.opensync.foldersync.provider.LocalProvider
 import com.opensync.foldersync.provider.RemoteFile
 import com.opensync.foldersync.provider.StorageProvider
 import com.opensync.foldersync.util.PathUtil
@@ -28,7 +29,7 @@ class SyncEngine(
     private val tempDir: File,
     /**
      * When both sides changed a file, keep the version that loses next to it as
-     * "name (conflict <time>).ext" instead of overwriting it. Used for shared notes folders, where
+     * "name_(conflict_<time>).ext" instead of overwriting it. Used for shared notes folders, where
      * the loser is somebody's writing; it reaches the other side like any new file on the next run.
      */
     private val keepConflictCopies: Boolean = false
@@ -36,6 +37,10 @@ class SyncEngine(
 
     fun interface Progress {
         fun update(message: String, done: Int, total: Int)
+
+        fun updateFile(message: String, done: Int, total: Int, filePercent: Int) {
+            update(message, done, total)
+        }
     }
 
     data class Result(
@@ -72,7 +77,14 @@ class SyncEngine(
         }
         try {
             val filter = SyncFilter(pair.includeFilter, pair.excludeFilter)
-            val localScan = scan(local, filter)
+            var localScan = scan(local, filter)
+            val localFilesAreOutgoing = pair.syncMode != SyncMode.LEGACY || pair.direction != SyncDirection.FROM_REMOTE
+            val localProvider = local as? LocalProvider
+            if (localFilesAreOutgoing && localProvider != null &&
+                localProvider.makeFileNamesPortable(localScan.files.keys) > 0
+            ) {
+                localScan = scan(local, filter)
+            }
             val remoteScan = scan(remote, filter)
 
             val newState = when (pair.syncMode) {
@@ -158,8 +170,9 @@ class SyncEngine(
             idx++
             val df = dst.files[rel]
             if (df == null || differs(sf, df)) {
-                progress?.update("$arrow ${PathUtil.name(rel)}", idx, total)
-                copy(srcP, dstP, rel, sf.size, sf.modifiedTime)
+                val message = "$arrow ${PathUtil.name(rel)}"
+                progress?.update(message, idx, total)
+                copy(srcP, dstP, rel, sf.size, sf.modifiedTime, progress, message, idx, total)
                 copied++
                 bytes += sf.size
             }
@@ -299,8 +312,9 @@ class SyncEngine(
         rel: String, l: RemoteFile, progress: Progress?, idx: Int, total: Int,
         newState: MutableMap<String, SyncStateEntry>
     ) {
-        progress?.update("↑ ${PathUtil.name(rel)}", idx, total)
-        copy(local, remote, rel, l.size, l.modifiedTime)
+        val message = "↑ ${PathUtil.name(rel)}"
+        progress?.update(message, idx, total)
+        copy(local, remote, rel, l.size, l.modifiedTime, progress, message, idx, total)
         copied++; bytes += l.size
         val rf = remote.stat(rel)
         record(newState, rel, l.size, l.modifiedTime, rf?.size ?: l.size, rf?.modifiedTime ?: l.modifiedTime)
@@ -310,8 +324,9 @@ class SyncEngine(
         rel: String, r: RemoteFile, progress: Progress?, idx: Int, total: Int,
         newState: MutableMap<String, SyncStateEntry>
     ) {
-        progress?.update("↓ ${PathUtil.name(rel)}", idx, total)
-        copy(remote, local, rel, r.size, r.modifiedTime)
+        val message = "↓ ${PathUtil.name(rel)}"
+        progress?.update(message, idx, total)
+        copy(remote, local, rel, r.size, r.modifiedTime, progress, message, idx, total)
         copied++; bytes += r.size
         val lf = local.stat(rel)
         record(newState, rel, lf?.size ?: r.size, lf?.modifiedTime ?: r.modifiedTime, r.size, r.modifiedTime)
@@ -326,15 +341,38 @@ class SyncEngine(
 
     // --- Copy primitive ---
 
-    private fun copy(from: StorageProvider, to: StorageProvider, rel: String, expectedSize: Long, mtime: Long) {
+    private fun copy(
+        from: StorageProvider,
+        to: StorageProvider,
+        rel: String,
+        expectedSize: Long,
+        mtime: Long,
+        progress: Progress?,
+        message: String,
+        done: Int,
+        total: Int
+    ) {
         val source = File.createTempFile("osync-source", ".tmp", tempDir)
         val destination = File.createTempFile("osync-destination", ".tmp", tempDir)
         var previous: File? = null
+        var lastFilePercent = -1
+        fun reportFileProgress(percent: Int) {
+            val boundedPercent = percent.coerceIn(0, 100)
+            if (boundedPercent > lastFilePercent) {
+                lastFilePercent = boundedPercent
+                progress?.updateFile(message, done, total, boundedPercent)
+            }
+        }
+        fun percentFor(bytes: Long, start: Int, span: Int): Int =
+            if (expectedSize <= 0L) start + span
+            else start + ((bytes.coerceIn(0L, expectedSize).toDouble() / expectedSize) * span).toInt()
+
         try {
-            from.download(rel, source)
+            from.download(rel, source) { received -> reportFileProgress(percentFor(received, 0, 50)) }
             if (source.length() != expectedSize) {
                 throw IOException("Downloaded size mismatch for '$rel': expected $expectedSize bytes, received ${source.length()}")
             }
+            reportFileProgress(50)
             val expectedDigest = sha256(source)
 
             val existing = to.stat(rel)
@@ -352,7 +390,8 @@ class SyncEngine(
             }
 
             try {
-                to.upload(source, rel, mtime)
+                to.upload(source, rel, mtime) { sent -> reportFileProgress(percentFor(sent, 50, 50)) }
+                reportFileProgress(100)
                 to.download(rel, destination)
                 if (destination.length() != expectedSize || !expectedDigest.contentEquals(sha256(destination))) {
                     throw IOException("SHA-256 integrity verification failed for '$rel'")
@@ -427,14 +466,14 @@ class SyncEngine(
         private const val TOL = 2000L
         private const val MAX_COMPARE_BYTES = 1L shl 20
 
-        /** "dir/note.md" → "dir/note (conflict 2026-01-31 14.05.09).md" (no ':' — SMB can't store one). */
+        /** "dir/note.md" → "dir/note_(conflict_2026-01-31_14.05.09).md" (no ':' — SMB can't store one). */
         fun conflictName(rel: String): String {
             val stamp = SimpleDateFormat("yyyy-MM-dd HH.mm.ss", Locale.US).format(Date())
             val name = PathUtil.name(rel)
             val dot = name.lastIndexOf('.')
             val renamed = if (dot > 0) "${name.substring(0, dot)} (conflict $stamp)${name.substring(dot)}"
             else "$name (conflict $stamp)"
-            return rel.removeSuffix(name) + renamed
+            return rel.removeSuffix(name) + PathUtil.portableFileName(renamed)
         }
     }
 }

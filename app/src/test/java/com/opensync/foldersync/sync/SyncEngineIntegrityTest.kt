@@ -44,6 +44,27 @@ class SyncEngineIntegrityTest {
     }
 
     @Test
+    fun reportsProgressForTheCurrentFileSeparatelyFromTheFileCount() {
+        val source = MemoryProvider(mapOf("document.txt" to ByteArray(100) { it.toByte() }))
+        val destination = MemoryProvider()
+        val fileProgress = ArrayList<Int>()
+        val progress = object : SyncEngine.Progress {
+            override fun update(message: String, done: Int, total: Int) = Unit
+
+            override fun updateFile(message: String, done: Int, total: Int, filePercent: Int) {
+                assertEquals(1, done)
+                assertEquals(1, total)
+                fileProgress += filePercent
+            }
+        }
+
+        engine(source, destination).run(emptyList(), progress)
+
+        assertTrue("current file should report intermediate progress", fileProgress.any { it in 1..99 })
+        assertEquals(100, fileProgress.last())
+    }
+
+    @Test
     fun failedRestoreIsReportedAlongWithTheIntegrityFailure() {
         val source = MemoryProvider(mapOf("photo.jpg" to "good".toByteArray()), modifiedTime = 10_000L)
         val destination = MemoryProvider(
@@ -105,8 +126,17 @@ class SyncEngineIntegrityTest {
             dest.writeBytes(data)
         }
 
+        override fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
+            download(relPath, dest)
+            val size = dest.length()
+            onProgress?.invoke(size / 2)
+            onProgress?.invoke(size)
+        }
+
         override fun upload(src: File, relPath: String, mtime: Long, onProgress: UploadProgress?) {
             val uploaded = src.readBytes()
+            onProgress?.invoke(uploaded.size / 2L)
+            onProgress?.invoke(uploaded.size.toLong())
             contents[relPath] = if ((corruptFirstUpload || corruptEveryUpload) && uploaded.isNotEmpty()) {
                 corruptFirstUpload = false
                 uploaded.copyOf().apply { this[lastIndex] = (this[lastIndex].toInt() xor 1).toByte() }

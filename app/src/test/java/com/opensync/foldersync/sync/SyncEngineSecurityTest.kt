@@ -68,6 +68,38 @@ class SyncEngineSecurityTest {
     }
 
     @Test
+    fun localFileNamesAreMadePortableBeforeUploading() {
+        val root = temporaryFolder.newFolder("local-source")
+        val original = File(root, "ä ö ü Ä Ö Ü ß æ ø å Æ Ø Å file.txt")
+        original.writeText("content")
+        val destination = MemoryProvider()
+
+        engine(LocalProvider(root.absolutePath), destination).run(emptyList(), null)
+
+        val renamed = File(root, "ae_oe_ue_Ae_Oe_Ue_ss_ae_oe_aa_Ae_Oe_Aa_file.txt")
+        assertTrue("the Android-side file must be renamed", renamed.isFile)
+        assertTrue("the original name must no longer exist", !original.exists())
+        assertTrue("the renamed path must be uploaded", destination.uploadedPaths.contains(renamed.name))
+        assertTrue("the file contents must be retained", destination.hasContent(renamed.name, "content".toByteArray()))
+    }
+
+    @Test
+    fun portableNameCollisionFailsWithoutRenamingOrUploadingFiles() {
+        val root = temporaryFolder.newFolder("local-collision")
+        val original = File(root, "Müller.txt").apply { writeText("umlaut") }
+        val existingTarget = File(root, "Mueller.txt").apply { writeText("existing") }
+        val destination = MemoryProvider()
+
+        assertThrows(IOException::class.java) {
+            engine(LocalProvider(root.absolutePath), destination).run(emptyList(), null)
+        }
+
+        assertTrue(original.isFile)
+        assertTrue(existingTarget.isFile)
+        assertTrue("no files should be uploaded after a collision", destination.uploadedPaths.isEmpty())
+    }
+
+    @Test
     fun traversalInRemoteEntryIsRejectedDuringScan() {
         val source = MemoryProvider(
             entries = mapOf("" to listOf(RemoteFile("../outside.txt", "../outside.txt", false, 1, 1)))
@@ -132,6 +164,8 @@ class SyncEngineSecurityTest {
             .filterNot { it.isDirectory }
             .associate { it.relPath to ByteArray(it.size.toInt()) }
             .toMutableMap()
+
+        fun hasContent(path: String, expected: ByteArray): Boolean = contents[path]?.contentEquals(expected) == true
 
         override fun connect() = Unit
 

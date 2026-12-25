@@ -6,6 +6,7 @@ import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
 import com.jcraft.jsch.SftpException
+import com.jcraft.jsch.SftpProgressMonitor
 import com.jcraft.jsch.UserInfo
 import com.opensync.foldersync.util.PathUtil
 import java.io.File
@@ -114,6 +115,26 @@ class SftpProvider(
 
     override fun download(relPath: String, dest: File) {
         channel().get(full(relPath), dest.absolutePath)
+    }
+
+    override fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
+        if (onProgress == null) {
+            download(relPath, dest)
+            return
+        }
+        channel().get(full(relPath), dest.absolutePath, object : SftpProgressMonitor {
+            private var received = 0L
+
+            override fun init(op: Int, src: String?, dest: String?, max: Long) = Unit
+
+            override fun count(count: Long): Boolean {
+                received += count
+                onProgress(received)
+                return true
+            }
+
+            override fun end() = Unit
+        })
     }
 
     override fun upload(src: File, relPath: String, mtime: Long, onProgress: UploadProgress?) {

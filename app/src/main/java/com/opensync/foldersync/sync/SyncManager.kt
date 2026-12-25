@@ -52,9 +52,18 @@ class SyncManager(
 
         // Publish live progress for the status UI, forwarding to the caller's notification progress.
         SyncProgressBus.update(ActiveSync(pairId, pair.name, "Starting…", 0, 0))
-        val liveProgress = SyncEngine.Progress { message, done, total ->
-            SyncProgressBus.update(ActiveSync(pairId, pair.name, message, done, total))
-            progress?.update(message, done, total)
+        val publishProgress: (String, Int, Int, Int?) -> Unit = { message, done, total, filePercent ->
+            SyncProgressBus.update(ActiveSync(pairId, pair.name, message, done, total, filePercent))
+        }
+        val liveProgress = object : SyncEngine.Progress {
+            override fun update(message: String, done: Int, total: Int) {
+                publishProgress(message, done, total, null)
+                progress?.update(message, done, total)
+            }
+
+            override fun updateFile(message: String, done: Int, total: Int, filePercent: Int) {
+                publishProgress(message, done, total, filePercent)
+            }
         }
 
         val result = try {

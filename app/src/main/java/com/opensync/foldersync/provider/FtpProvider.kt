@@ -112,10 +112,17 @@ class FtpProvider(
     }
 
     override fun download(relPath: String, dest: File) {
-        FileOutputStream(dest).use { out ->
-            if (!client().retrieveFile(full(relPath), out)) {
-                throw IOException("FTP download failed: $relPath (${client().replyString})")
-            }
+        download(relPath, dest, null)
+    }
+
+    override fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
+        val input = client().retrieveFileStream(full(relPath))
+            ?: throw IOException("FTP download failed: $relPath (${client().replyString})")
+        input.use { stream ->
+            FileOutputStream(dest).use { out -> stream.copyToWithProgress(out, onProgress) }
+        }
+        if (!client().completePendingCommand()) {
+            throw IOException("FTP download failed: $relPath (${client().replyString})")
         }
     }
 

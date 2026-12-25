@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import com.opensync.foldersync.ui.common.verticalScrollbar
@@ -66,6 +67,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class UpdateSource(val owner: String, val repo: String)
+
+private enum class SettingsInfoDialog(val title: String, val message: String) {
+    COPYRIGHT(
+        "Copyright",
+        "Copyright © 2026 OpenSync contributors.\n\n" +
+            "Third-party components remain subject to the terms set by their respective rights holders."
+    ),
+    PRIVACY(
+        "Privacy",
+        "OpenSync is designed for local file management and synchronization. It contains no advertising or analytics SDKs.\n\n" +
+            "Your data stays on your device unless you configure an online account, start a sync, use cloud sign-in, or enable update checking. " +
+            "For these actions, the selected storage or provider receives the information needed to complete them, such as connection details, file names, and file contents.\n\n" +
+            "The optional update check contacts GitHub only when an update repository is configured. Automatic checks run at most once per day while the app process is active; downloads start only after you choose to install an update.\n\n" +
+            "Account credentials are stored encrypted using Android Keystore. OpenSync uses the permissions you grant to access files and provide app features."
+    )
+}
 
 class SettingsViewModel : ViewModel() {
 
@@ -167,6 +184,7 @@ fun SettingsScreen(
     var askExportPassphrase by remember { mutableStateOf(false) }
     var exportPassphrase by remember { mutableStateOf("") }
     var importSource by remember { mutableStateOf<Uri?>(null) }
+    var infoDialog by remember { mutableStateOf<SettingsInfoDialog?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
@@ -334,7 +352,34 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            OutlinedButton(
+                onClick = { infoDialog = SettingsInfoDialog.COPYRIGHT },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Copyright")
+            }
+            OutlinedButton(
+                onClick = { infoDialog = SettingsInfoDialog.PRIVACY },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Privacy")
+            }
         }
+    }
+
+    infoDialog?.let { dialog ->
+        AlertDialog(
+            onDismissRequest = { infoDialog = null },
+            title = { Text(dialog.title) },
+            text = {
+                Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
+                    Text(dialog.message, style = MaterialTheme.typography.bodyMedium)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { infoDialog = null }) { Text("Close") }
+            }
+        )
     }
 
     if (askExportPassphrase) {

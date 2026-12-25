@@ -3,6 +3,8 @@ package com.opensync.foldersync.provider
 import com.opensync.foldersync.util.PathUtil
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.util.Locale
 
 /** Storage on the device's own filesystem (used for local↔local sync and both sides' staging). */
 class LocalProvider(rootPath: String) : StorageProvider {
@@ -25,6 +27,50 @@ class LocalProvider(rootPath: String) : StorageProvider {
             throw IOException("Path escapes the configured folder")
         }
         return file
+    }
+
+    /** Rename selected local files to portable names without overwriting existing entries. */
+    fun makeFileNamesPortable(relPaths: Collection<String>): Int {
+        val renames = LinkedHashMap<String, String>()
+        for (relPath in relPaths) {
+            val oldName = PathUtil.name(relPath)
+            val newName = PathUtil.portableFileName(oldName)
+            if (newName == oldName) continue
+
+            val source = fileFor(relPath)
+            if (!source.isFile || Files.isSymbolicLink(source.toPath())) {
+                throw IOException("Cannot safely rename local file: ${source.absolutePath}")
+            }
+            val parentRel = relPath.substringBeforeLast('/', "")
+            renames[relPath] = PathUtil.childRel(parentRel, newName)
+        }
+        if (renames.isEmpty()) return 0
+
+        val renameNames = renames.mapValues { PathUtil.name(it.value) }
+        val parentDirs = renames.keys.map { it.substringBeforeLast('/', "") }.toSet()
+        for (parentRel in parentDirs) {
+            val parent = fileFor(parentRel)
+            val children = parent.listFiles() ?: throw IOException("Cannot list directory: ${parent.absolutePath}")
+            val finalNames = HashSet<String>()
+            for (child in children) {
+                val childRel = PathUtil.childRel(parentRel, child.name)
+                val finalName = renameNames[childRel] ?: child.name
+                if (!finalNames.add(finalName.lowercase(Locale.ROOT))) {
+                    throw IOException("Portable filename collision in ${parent.absolutePath}: $finalName")
+                }
+            }
+        }
+
+        for ((fromRel, toRel) in renames) {
+            val source = fileFor(fromRel)
+            val target = fileFor(toRel)
+            try {
+                Files.move(source.toPath(), target.toPath())
+            } catch (e: IOException) {
+                throw IOException("Cannot rename local file to a portable name: ${source.absolutePath}", e)
+            }
+        }
+        return renames.size
     }
 
     override fun connect() {
@@ -100,6 +146,12 @@ class LocalProvider(rootPath: String) : StorageProvider {
 
     override fun download(relPath: String, dest: File) {
         fileFor(relPath).copyTo(dest, overwrite = true)
+    }
+
+    override fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
+        fileFor(relPath).inputStream().use { input ->
+            dest.outputStream().use { output -> input.copyToWithProgress(output, onProgress) }
+        }
     }
 
     override fun upload(src: File, relPath: String, mtime: Long, onProgress: UploadProgress?) {

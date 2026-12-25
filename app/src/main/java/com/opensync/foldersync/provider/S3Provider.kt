@@ -152,12 +152,14 @@ class S3Provider(
         deleteKey("$from/")
     }
 
-    override fun download(relPath: String, dest: File) {
+    override fun download(relPath: String, dest: File) = download(relPath, dest, null)
+
+    override fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
         val signed = sign("GET", "/${enc(bucket)}/${encKey(fullKey(relPath))}", emptyMap(), EMPTY_SHA256)
         exec(request(signed).get().build()) { resp ->
             if (!resp.isSuccessful) throw IOException("S3 download failed: ${resp.code} for '$relPath'")
             val body = resp.body ?: throw IOException("Empty S3 response for '$relPath'")
-            dest.outputStream().use { out -> body.byteStream().copyTo(out) }
+            dest.outputStream().use { out -> body.byteStream().use { it.copyToWithProgress(out, onProgress) } }
         }
     }
 
