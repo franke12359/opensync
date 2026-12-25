@@ -8,6 +8,7 @@ import java.io.File
 
 /** Reliable PDF text extraction via PDFBox (documented format — no guessing). */
 object PdfText {
+    /** Produces extract for the pdf text workflow. */
     suspend fun extract(file: File): String = withContext(Dispatchers.IO) {
         runCatching {
             PDDocument.load(file).use { doc ->

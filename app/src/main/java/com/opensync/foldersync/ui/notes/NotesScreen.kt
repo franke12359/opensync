@@ -82,6 +82,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -93,6 +94,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.opensync.foldersync.Graph
+import com.opensync.foldersync.R
 import com.opensync.foldersync.files.SortBy
 import com.opensync.foldersync.data.Account
 import com.opensync.foldersync.notes.NoteConverter
@@ -183,7 +185,7 @@ class NotesViewModel : ViewModel() {
             RemoteNotes.finished.collect { done ->
                 if (done.folderId != _state.value.activeRemote?.id) return@collect
                 val message = done.error ?: if (done.conflicts > 0) {
-                    "${done.conflicts} note(s) were changed on both sides — the older version is kept as a \"(conflict …)\" copy"
+                    Graph.appContext.getString(R.string.notes_conflict_count, done.conflicts)
                 } else null
                 if (message != null) _state.value = _state.value.copy(error = message)
                 rescan()
@@ -198,6 +200,7 @@ class NotesViewModel : ViewModel() {
         showLocal()
     }
 
+    /** Selects the local notes folder, clears remote-folder state, and displays its contents. */
     fun showLocal() {
         prefs.activeNotesFolder = 0L
         val root = prefs.notesDir
@@ -209,6 +212,7 @@ class NotesViewModel : ViewModel() {
         if (root.isNotBlank()) rescan()
     }
 
+    /** Selects a remote notes folder and displays the contents of its local mirror. */
     fun showRemote(folder: RemoteNotesFolder) {
         prefs.activeNotesFolder = folder.id
         val root = RemoteNotes.mirrorDir(folder).apply { mkdirs() }.absolutePath
@@ -220,12 +224,14 @@ class NotesViewModel : ViewModel() {
         refresh()
     }
 
+    /** Adds a remote notes folder to the configured list and opens it. */
     fun addRemote(name: String, accountId: Long, remoteFolder: String) {
         val folder = RemoteNotes.add(name, accountId, remoteFolder)
         _state.value = _state.value.copy(remoteFolders = RemoteNotes.folders())
         showRemote(folder)
     }
 
+    /** Removes a remote notes folder and returns to local notes if it was active. */
     fun removeRemote(folder: RemoteNotesFolder) {
         RemoteNotes.remove(folder)
         _state.value = _state.value.copy(remoteFolders = RemoteNotes.folders())
@@ -238,11 +244,13 @@ class NotesViewModel : ViewModel() {
         _state.value.activeRemote?.let { RemoteNotes.requestSync(it) }
     }
 
+    /** Opens a notes directory and clears the current selection before refreshing its entries. */
     fun openDir(path: String) {
         _state.value = _state.value.copy(currentDir = path, selection = emptySet())
         rescan()
     }
 
+    /** Navigates to the parent notes directory without moving above the selected root. */
     fun up() {
         val s = _state.value
         if (!s.canGoUp) return
@@ -252,6 +260,7 @@ class NotesViewModel : ViewModel() {
         openDir(target)
     }
 
+    /** Reloads entries for the current notes directory and notifies note widgets of changes. */
     fun rescan() {
         val s = _state.value
         if (s.currentDir.isBlank()) return
@@ -267,6 +276,7 @@ class NotesViewModel : ViewModel() {
         }
     }
 
+    /** Toggles recursive listing of notes beneath the current directory and refreshes the list. */
     fun toggleIncludeSub() {
         _state.value = _state.value.copy(includeSub = !_state.value.includeSub, selection = emptySet())
         rescan()
@@ -280,11 +290,13 @@ class NotesViewModel : ViewModel() {
         pushSorted()
     }
 
+    /** Updates query in the current state. */
     fun setQuery(q: String) {
         _state.value = _state.value.copy(query = q)
         pushSorted()
     }
 
+    /** Toggles search mode and updates the active query state. */
     fun toggleSearch() {
         val s = _state.value
         _state.value = s.copy(searching = !s.searching, query = if (s.searching) "" else s.query)
@@ -303,6 +315,7 @@ class NotesViewModel : ViewModel() {
         pushSorted()
     }
 
+    /** Applies the active sort and search settings before publishing notes to the UI. */
     private fun pushSorted() {
         val s = _state.value
         val withPin = rawEntries.map { it.copy(pinned = it.path in pinned) }
@@ -311,6 +324,7 @@ class NotesViewModel : ViewModel() {
         _state.value = s.copy(entries = sortEntries(filtered, s.sortBy, s.ascending), loading = false)
     }
 
+    /** Orders note entries by the selected field and direction. */
     private fun sortEntries(list: List<NoteEntry>, sortBy: SortBy, ascending: Boolean): List<NoteEntry> {
         val cmp = Comparator<NoteEntry> { a, b ->
             if (a.isDir != b.isDir) return@Comparator if (a.isDir) -1 else 1
@@ -327,6 +341,7 @@ class NotesViewModel : ViewModel() {
         return list.sortedWith(cmp)
     }
 
+    /** Lists note files in the requested directory, optionally including descendants. */
     private fun listDir(dir: File, recursive: Boolean): List<NoteEntry> {
         if (recursive) {
             return dir.walkTopDown().onFail { _, _ -> }.maxDepth(8)
@@ -357,8 +372,10 @@ class NotesViewModel : ViewModel() {
         _state.value = _state.value.copy(selection = if (path in sel) sel - path else sel + path)
     }
 
+    /** Clears the selected items from the current view state. */
     fun clearSelection() { _state.value = _state.value.copy(selection = emptySet()) }
 
+    /** Selects every item currently visible in the notes list. */
     fun selectAll() {
         _state.value = _state.value.copy(selection = _state.value.entries.map { it.path }.toSet())
     }
@@ -369,13 +386,16 @@ class NotesViewModel : ViewModel() {
         _state.value = s.copy(clipboard = s.selection.toList(), clipboardCut = false, selection = emptySet())
     }
 
+    /** Places the selected notes on the shared clipboard as a move operation. */
     fun cutSelected() {
         val s = _state.value
         _state.value = s.copy(clipboard = s.selection.toList(), clipboardCut = true, selection = emptySet())
     }
 
+    /** Cancels the pending clipboard operation and clears its staged items. */
     fun cancelClipboard() { _state.value = _state.value.copy(clipboard = emptyList(), clipboardCut = false) }
 
+    /** Pastes clipboard entries into the current notes directory and updates the list. */
     fun paste() {
         val s = _state.value
         if (s.clipboard.isEmpty()) return
@@ -394,6 +414,7 @@ class NotesViewModel : ViewModel() {
         }
     }
 
+    /** Deletes the selected notes and clears their selection state. */
     fun deleteSelected() {
         val paths = _state.value.selection.toList()
         if (paths.isEmpty()) return
@@ -416,9 +437,9 @@ class NotesViewModel : ViewModel() {
         viewModelScope.launch {
             when {
                 !VaultManager.exists() ->
-                    _state.value = _state.value.copy(error = "Create a vault first (Vault tab).")
+                    _state.value = _state.value.copy(error = Graph.appContext.getString(R.string.notes_create_vault_first))
                 !VaultManager.isUnlocked ->
-                    _state.value = _state.value.copy(error = "Unlock the vault first (Vault tab).")
+                    _state.value = _state.value.copy(error = Graph.appContext.getString(R.string.notes_unlock_vault_first))
                 else -> {
                     val error = withContext(Dispatchers.IO) {
                         runCatching {
@@ -432,6 +453,7 @@ class NotesViewModel : ViewModel() {
         }
     }
 
+    /** Renames the requested note after checking the destination name. */
     fun rename(path: String, newName: String) {
         val clean = newName.trim()
         if (clean.isBlank()) return
@@ -450,6 +472,7 @@ class NotesViewModel : ViewModel() {
         }
     }
 
+    /** Creates a subfolder in the current notes directory and refreshes the list. */
     fun newFolder(name: String) {
         val clean = name.trim()
         if (clean.isBlank()) return
@@ -466,7 +489,7 @@ class NotesViewModel : ViewModel() {
             .filter { it.kind == NoteKind.PDF || it.kind == NoteKind.RAW }
             .map { it.path }
         if (paths.isEmpty()) {
-            _state.value = _state.value.copy(error = "No PDF or Samsung Notes files here to convert")
+            _state.value = _state.value.copy(error = Graph.appContext.getString(R.string.notes_no_pdf_or_raw_to_convert))
             return
         }
         _state.value = _state.value.copy(loading = true)
@@ -474,14 +497,16 @@ class NotesViewModel : ViewModel() {
             val made = withContext(Dispatchers.IO) {
                 paths.count { NoteConverter.toMarkdown(Graph.appContext, File(it)) != null }
             }
-            _state.value = _state.value.copy(error = "Converted $made note(s) to editable .md")
+            _state.value = _state.value.copy(error = Graph.appContext.getString(R.string.notes_converted_count, made))
             RemoteNotes.notifyChanged(_state.value.currentDir)
             rescan()
         }
     }
 
+    /** Clears the current notes error message. */
     fun dismissError() { _state.value = _state.value.copy(error = null) }
 
+    /** Pastes into into the current destination. */
     private fun pasteInto(destDir: File, src: File, cut: Boolean) {
         if (!src.exists()) return
         // Guard against copying a directory into itself or a descendant.
@@ -499,6 +524,7 @@ class NotesViewModel : ViewModel() {
         }
     }
 
+    /** Finds an unused destination name in the requested directory. */
     private fun uniqueDest(dir: File, name: String): File {
         var candidate = File(dir, name)
         if (!candidate.exists()) return candidate
@@ -509,6 +535,7 @@ class NotesViewModel : ViewModel() {
         return candidate
     }
 
+    /** Checks that a candidate path is the notes root or one of its descendants. */
     private fun isWithinRoot(path: String, root: String): Boolean {
         if (root.isBlank()) return false
         val p = File(path).absolutePath
@@ -517,6 +544,7 @@ class NotesViewModel : ViewModel() {
     }
 }
 
+/** Determines the note content kind from its file name and extension. */
 fun kindOf(name: String): NoteKind? {
     val n = name.lowercase()
     return when {
@@ -530,6 +558,7 @@ fun kindOf(name: String): NoteKind? {
     }
 }
 
+/** Renders the notes screen UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotesScreen(
@@ -588,7 +617,7 @@ fun NotesScreen(
                     onShare = {
                         val files = state.selection.map(::File).filter { it.isFile }
                         if (files.isEmpty()) {
-                            Toast.makeText(context, "Only notes can be shared — folders are skipped",
+                            Toast.makeText(context, context.getString(R.string.notes_only_notes_share),
                                 Toast.LENGTH_SHORT).show()
                         } else {
                             ShareUtil.shareFiles(context, files)
@@ -618,32 +647,32 @@ fun NotesScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                if (state.rootDir.isBlank()) "Notes" else titleFor(state),
+                                if (state.rootDir.isBlank()) stringResource(R.string.notes) else titleFor(state),
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
-                            Icon(Icons.Filled.ArrowDropDown, contentDescription = "Notes folders")
+                            Icon(Icons.Filled.ArrowDropDown, contentDescription = stringResource(R.string.notes_folders_accessibility))
                         }
                     },
                     navigationIcon = {
-                        IconButton(onClick = openDrawer) { Icon(Icons.Filled.Menu, contentDescription = "Menu") }
+                        IconButton(onClick = openDrawer) { Icon(Icons.Filled.Menu, contentDescription = stringResource(R.string.menu)) }
                     },
                     actions = {
                         if (state.rootDir.isNotBlank()) {
                             IconButton(onClick = { vm.toggleSearch() }) {
-                                Icon(Icons.Filled.Search, contentDescription = "Search")
+                                Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.notes_search))
                             }
                             IconButton(onClick = { vm.toggleIncludeSub() }) {
                                 Icon(
                                     Icons.Filled.UnfoldMore,
-                                    contentDescription = "Include subfolders",
+                                    contentDescription = stringResource(R.string.notes_include_subfolders),
                                     tint = if (state.includeSub) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Box {
                                 IconButton(onClick = { sortOpen = true }) {
-                                    Icon(Icons.Filled.Sort, contentDescription = "Sort")
+                                    Icon(Icons.Filled.Sort, contentDescription = stringResource(R.string.sort))
                                 }
                                 DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
                                     SortBy.entries.forEach { s ->
@@ -651,7 +680,15 @@ fun NotesScreen(
                                             if (state.ascending) "  ↑" else "  ↓"
                                         } else ""
                                         DropdownMenuItem(
-                                            text = { Text(s.label + marker) },
+                                            text = {
+                                                val labelRes = when (s) {
+                                                    SortBy.NAME -> R.string.sort_name
+                                                    SortBy.SIZE -> R.string.sort_size
+                                                    SortBy.DATE -> R.string.sort_date
+                                                    SortBy.TYPE -> R.string.sort_type
+                                                }
+                                                Text(stringResource(labelRes) + marker)
+                                            },
                                             onClick = { vm.setSort(s); sortOpen = false }
                                         )
                                     }
@@ -660,23 +697,25 @@ fun NotesScreen(
                         }
                         Box {
                             IconButton(onClick = { menuOpen = true }) {
-                                Icon(Icons.Filled.MoreVert, contentDescription = "More")
+                                Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more))
                             }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                                 DropdownMenuItem(
-                                    text = { Text("New folder") },
+                                    text = { Text(stringResource(R.string.new_folder)) },
                                     onClick = { menuOpen = false; showNewFolder = true }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Convert imported notes (PDF/.spd → editable)") },
+                                    text = { Text(stringResource(R.string.notes_convert_imported)) },
                                     onClick = { menuOpen = false; vm.convertImported() }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Notes folders…") },
+                                    text = { Text(stringResource(R.string.notes_folders) + "…") },
                                     onClick = { menuOpen = false; showFolders = true }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text(if (state.activeRemote != null) "Sync now" else "Rescan") },
+                                    text = {
+                                        Text(stringResource(if (state.activeRemote != null) R.string.notes_sync_now else R.string.notes_rescan))
+                                    },
                                     onClick = { menuOpen = false; vm.refresh() }
                                 )
                             }
@@ -689,7 +728,7 @@ fun NotesScreen(
             if (state.rootDir.isNotBlank() && !state.selectionMode) {
                 ExtendedFloatingActionButton(onClick = { onNewNote(state.currentDir) }) {
                     Icon(Icons.Filled.Edit, contentDescription = null)
-                    Text("  New note")
+                    Text("  " + stringResource(R.string.notes_new_note))
                 }
             }
         },
@@ -729,7 +768,7 @@ fun NotesScreen(
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Filled.ArrowUpward, contentDescription = "Up")
+                                Icon(Icons.Filled.ArrowUpward, contentDescription = stringResource(R.string.notes_up))
                                 Text("..", Modifier.padding(start = 12.dp),
                                     style = MaterialTheme.typography.bodyLarge)
                             }
@@ -738,8 +777,7 @@ fun NotesScreen(
                     if (state.entries.isEmpty()) {
                         item {
                             Text(
-                                "No notes here yet.\nTap “New note” to write one, export from Samsung Notes " +
-                                    "(⋮ → Save as file) into this folder, or copy .spd files in.",
+                                stringResource(R.string.notes_empty_folder),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(24.dp)
@@ -807,39 +845,47 @@ fun NotesScreen(
         )
     }
     if (showNewFolder) {
-        NotesTextDialog("New folder", "", "Create", onDismiss = { showNewFolder = false }) { name ->
+        NotesTextDialog(
+            stringResource(R.string.new_folder), "", stringResource(R.string.create),
+            onDismiss = { showNewFolder = false }
+        ) { name ->
             vm.newFolder(name); showNewFolder = false
         }
     }
     renameTarget?.let { path ->
-        NotesTextDialog("Rename", File(path).name, "Rename", onDismiss = { renameTarget = null }) { name ->
+        NotesTextDialog(
+            stringResource(R.string.rename), File(path).name, stringResource(R.string.rename),
+            onDismiss = { renameTarget = null }
+        ) { name ->
             vm.rename(path, name); renameTarget = null
         }
     }
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Delete ${state.selection.size} item(s)?") },
-            text = { Text("This permanently deletes the selected files and folders.") },
+            title = { Text(stringResource(R.string.notes_delete_selected_confirm, state.selection.size)) },
+            text = { Text(stringResource(R.string.notes_delete_selected_message)) },
             confirmButton = {
-                TextButton(onClick = { showDeleteConfirm = false; vm.deleteSelected() }) { Text("Delete") }
+                TextButton(onClick = { showDeleteConfirm = false; vm.deleteSelected() }) { Text(stringResource(R.string.delete)) }
             },
-            dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text(stringResource(R.string.cancel)) } }
         )
     }
     if (showVaultConfirm) {
         AlertDialog(
             onDismissRequest = { showVaultConfirm = false },
-            title = { Text("Move to vault?") },
-            text = { Text("${state.selection.size} note(s) will be encrypted into the vault and removed from your notes folder. (Folders are skipped.)") },
+            title = { Text(stringResource(R.string.move_to_vault_confirm)) },
+            text = { Text(stringResource(R.string.notes_vault_selected_message, state.selection.size)) },
             confirmButton = {
-                TextButton(onClick = { showVaultConfirm = false; vm.moveSelectedToVault() }) { Text("Move") }
+                TextButton(onClick = { showVaultConfirm = false; vm.moveSelectedToVault() }) { Text(stringResource(R.string.move)) }
             },
-            dismissButton = { TextButton(onClick = { showVaultConfirm = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showVaultConfirm = false }) { Text(stringResource(R.string.cancel)) }
+            }
         )
     }
 }
 
+/** Renders the note row UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun NoteRow(
@@ -884,7 +930,7 @@ private fun NoteRow(
         if (entry.pinned) {
             Icon(
                 Icons.Filled.PushPin,
-                contentDescription = "Pinned",
+                contentDescription = stringResource(R.string.notes_pinned),
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp)
             )
@@ -892,7 +938,7 @@ private fun NoteRow(
         if (selectionMode && selected) {
             Icon(
                 Icons.Filled.CheckCircle,
-                contentDescription = "Selected",
+                contentDescription = stringResource(R.string.notes_selected),
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(start = 8.dp)
             )
@@ -900,9 +946,10 @@ private fun NoteRow(
     }
 }
 
+/** Provides the note meta result required by the notes screen component. */
 private fun noteMeta(entry: NoteEntry): String = buildString {
     if (entry.isDir) {
-        append("Folder")
+        append(Graph.appContext.getString(R.string.file_type_folder))
     } else {
         append(formatTimestamp(entry.modifiedTime))
         append("  •  ").append(formatBytes(entry.size))
@@ -910,11 +957,13 @@ private fun noteMeta(entry: NoteEntry): String = buildString {
     if (entry.subDir.isNotEmpty()) append("  •  ").append(entry.subDir)
 }
 
+/** Provides the title for result required by the notes screen component. */
 private fun titleFor(state: NotesState): String {
-    if (state.currentDir == state.rootDir) return state.activeRemote?.name ?: "Notes"
+    if (state.currentDir == state.rootDir) return state.activeRemote?.name ?: Graph.appContext.getString(R.string.notes)
     return File(state.currentDir).name
 }
 
+/** Renders the notes selection bar UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NotesSelectionBar(
@@ -932,45 +981,51 @@ private fun NotesSelectionBar(
 ) {
     TopAppBar(
         navigationIcon = {
-            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Cancel") }
+            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cancel)) }
         },
-        title = { Text("$count selected") },
+        title = { Text(stringResource(R.string.selected_count, count)) },
         actions = {
             // Primary actions as icons; overflow the rest so nothing gets clipped off-screen.
-            IconButton(onClick = onShare) { Icon(Icons.Filled.Share, contentDescription = "Share") }
-            IconButton(onClick = onPin) { Icon(Icons.Filled.PushPin, contentDescription = "Pin / unpin") }
-            IconButton(onClick = onMoveToVault) { Icon(Icons.Filled.Lock, contentDescription = "Move to vault") }
-            IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "Delete") }
+            IconButton(onClick = onShare) { Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.share)) }
+            IconButton(onClick = onPin) { Icon(Icons.Filled.PushPin, contentDescription = stringResource(R.string.notes_pin_unpin)) }
+            IconButton(onClick = onMoveToVault) { Icon(Icons.Filled.Lock, contentDescription = stringResource(R.string.move_to_vault)) }
+            IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.delete)) }
             Box {
                 var overflow by remember { mutableStateOf(false) }
                 IconButton(onClick = { overflow = true }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "More")
+                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more))
                 }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                     if (canRename) {
-                        DropdownMenuItem(text = { Text("Rename") }, onClick = { overflow = false; onRename() })
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.rename)) },
+                            onClick = { overflow = false; onRename() }
+                        )
                     }
-                    DropdownMenuItem(text = { Text("Copy") }, onClick = { overflow = false; onCopy() })
-                    DropdownMenuItem(text = { Text("Cut") }, onClick = { overflow = false; onCut() })
-                    DropdownMenuItem(text = { Text("Select all") }, onClick = { overflow = false; onSelectAll() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.copy)) }, onClick = { overflow = false; onCopy() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.cut)) }, onClick = { overflow = false; onCut() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.select_all)) }, onClick = { overflow = false; onSelectAll() })
                 }
             }
         }
     )
 }
 
+/** Renders the notes search bar UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NotesSearchBar(query: String, onQuery: (String) -> Unit, onClose: () -> Unit) {
     TopAppBar(
         navigationIcon = {
-            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Close search") }
+            IconButton(onClick = onClose) {
+                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.notes_cancel_search))
+            }
         },
         title = {
             TextField(
                 value = query,
                 onValueChange = onQuery,
-                placeholder = { Text("Search notes") },
+                placeholder = { Text(stringResource(R.string.notes_search)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 colors = TextFieldDefaults.colors(
@@ -984,6 +1039,7 @@ private fun NotesSearchBar(query: String, onQuery: (String) -> Unit, onClose: ()
     )
 }
 
+/** Renders the paste bar UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun PasteBar(count: Int, cut: Boolean, onPaste: () -> Unit, onCancel: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -994,16 +1050,17 @@ private fun PasteBar(count: Int, cut: Boolean, onPaste: () -> Unit, onCancel: ()
         ) {
             Icon(Icons.Filled.ContentPaste, contentDescription = null)
             Text(
-                "${if (cut) "Move" else "Copy"} $count item(s) here",
+                stringResource(if (cut) R.string.notes_move_items_here else R.string.notes_copy_items_here, count),
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium
             )
-            TextButton(onClick = onCancel) { Text("Cancel") }
-            Button(onClick = onPaste) { Text("Paste") }
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+            Button(onClick = onPaste) { Text(stringResource(R.string.notes_paste)) }
         }
     }
 }
 
+/** Renders the setup card UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun SetupCard(modifier: Modifier, onChoose: () -> Unit, onChooseRemote: () -> Unit) {
     Column(
@@ -1012,17 +1069,14 @@ private fun SetupCard(modifier: Modifier, onChoose: () -> Unit, onChooseRemote: 
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Icon(Icons.Filled.Description, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        Text("Your notes", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.notes_your_notes), style = MaterialTheme.typography.titleMedium)
         Text(
-            "Pick a folder to keep your notes in. Then you can write new notes right here, and OpenSync " +
-                "will also read PDF/text/image exports and best-effort parse raw Samsung Notes (.spd/.sdoc) " +
-                "files — with full copy/move/delete controls.\n\n" +
-                "New notes are saved as Markdown (.md) text, so they sync through your backup pairs and open anywhere.",
+            stringResource(R.string.notes_setup_description),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Button(onClick = onChoose) { Text("Choose notes folder") }
-        OutlinedButton(onClick = onChooseRemote) { Text("Use a folder on an account") }
+        Button(onClick = onChoose) { Text(stringResource(R.string.notes_choose_folder)) }
+        OutlinedButton(onClick = onChooseRemote) { Text(stringResource(R.string.notes_use_account_folder)) }
     }
 }
 
@@ -1040,19 +1094,21 @@ private fun NotesFoldersDialog(
     var removeTarget by remember { mutableStateOf<RemoteNotesFolder?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Notes folders") },
+        title = { Text(stringResource(R.string.notes_folders)) },
         text = {
             val listState = rememberLazyListState()
             LazyColumn(Modifier.height(320.dp).verticalScrollbar(listState), state = listState) {
                 item {
                     NotesFolderRow(
                         icon = Icons.Filled.PhoneAndroid,
-                        title = "On this phone",
-                        subtitle = state.localRoot.ifBlank { "Not chosen yet" },
+                        title = stringResource(R.string.notes_on_this_phone),
+                        subtitle = state.localRoot.ifBlank { stringResource(R.string.notes_not_chosen) },
                         active = state.activeRemote == null && state.rootDir.isNotBlank(),
                         onClick = onShowLocal
                     ) {
-                        if (state.localRoot.isNotBlank()) TextButton(onClick = onChangeLocal) { Text("Change") }
+                        if (state.localRoot.isNotBlank()) {
+                            TextButton(onClick = onChangeLocal) { Text(stringResource(R.string.notes_change_folder)) }
+                        }
                     }
                 }
                 items(state.remoteFolders, key = { it.id }) { folder ->
@@ -1064,14 +1120,13 @@ private fun NotesFoldersDialog(
                         onClick = { onShowRemote(folder) }
                     ) {
                         IconButton(onClick = { removeTarget = folder }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Remove")
+                            Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.notes_remove_folder))
                         }
                     }
                 }
                 item {
                     Text(
-                        "A folder on an account is kept in sync with the server: notes are copied to this " +
-                            "phone when you open it, and sent back whenever you change one.",
+                        stringResource(R.string.notes_account_folder_info),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 12.dp)
@@ -1079,22 +1134,25 @@ private fun NotesFoldersDialog(
                 }
             }
         },
-        confirmButton = { Button(onClick = onAddRemote) { Text("Add account folder") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+        confirmButton = { Button(onClick = onAddRemote) { Text(stringResource(R.string.notes_add_account_folder)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } }
     )
     removeTarget?.let { folder ->
         AlertDialog(
             onDismissRequest = { removeTarget = null },
-            title = { Text("Remove '${folder.name}'?") },
-            text = { Text("It's only removed from this phone. The notes on the account are left untouched.") },
+            title = { Text(stringResource(R.string.notes_remove_account_folder_confirm, folder.name)) },
+            text = { Text(stringResource(R.string.notes_remove_account_folder_message)) },
             confirmButton = {
-                TextButton(onClick = { removeTarget = null; onRemoveRemote(folder) }) { Text("Remove") }
+                TextButton(onClick = { removeTarget = null; onRemoveRemote(folder) }) {
+                    Text(stringResource(R.string.notes_remove_folder))
+                }
             },
-            dismissButton = { TextButton(onClick = { removeTarget = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { removeTarget = null }) { Text(stringResource(R.string.cancel)) } }
         )
     }
 }
 
+/** Renders the notes folder row UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun NotesFolderRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -1144,12 +1202,12 @@ private fun AddRemoteNotesFolder(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Which account?") },
+        title = { Text(stringResource(R.string.notes_which_account)) },
         text = {
             val listState = rememberLazyListState()
             LazyColumn(Modifier.height(280.dp).verticalScrollbar(listState), state = listState) {
                 if (accounts != null && accounts.isEmpty()) {
-                    item { Text("No accounts yet — add your server or cloud account in the Accounts tab first.") }
+                    item { Text(stringResource(R.string.notes_no_accounts)) }
                 }
                 items(accounts.orEmpty(), key = { it.id }) { acc ->
                     Row(
@@ -1169,10 +1227,11 @@ private fun AddRemoteNotesFolder(
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
 }
 
+/** Renders the notes text dialog UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun NotesTextDialog(
     title: String, initial: String, confirmLabel: String,
@@ -1193,7 +1252,7 @@ private fun NotesTextDialog(
                 Text(confirmLabel)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
 }
 
@@ -1226,7 +1285,7 @@ private fun NotesFolderPickerDialog(initial: String, onDismiss: () -> Unit, onSe
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Filled.Folder, contentDescription = null)
-                            Text("  ..  (up)", modifier = Modifier.padding(start = 8.dp))
+                            Text("  ..  (" + stringResource(R.string.notes_up) + ")", modifier = Modifier.padding(start = 8.dp))
                         }
                     }
                 }
@@ -1240,15 +1299,18 @@ private fun NotesFolderPickerDialog(initial: String, onDismiss: () -> Unit, onSe
                     }
                 }
                 if (subDirs.isEmpty()) {
-                    item { Text("(no sub-folders)", Modifier.padding(vertical = 12.dp)) }
+                    item { Text(stringResource(R.string.notes_no_subfolders), Modifier.padding(vertical = 12.dp)) }
                 }
             }
         },
-        confirmButton = { Button(onClick = { onSelect(current.absolutePath) }) { Text("Use this folder") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        confirmButton = {
+            Button(onClick = { onSelect(current.absolutePath) }) { Text(stringResource(R.string.notes_use_this_folder)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
 }
 
+/** Renders the launched error toast UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun LaunchedErrorToast(error: String?, onShown: () -> Unit) {
     val context = LocalContext.current
@@ -1260,6 +1322,7 @@ private fun LaunchedErrorToast(error: String?, onShown: () -> Unit) {
     }
 }
 
+/** Opens the selected note with an installed Android app that supports its file type. */
 private fun openWithSystem(context: Context, file: File) {
     try {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -1268,8 +1331,8 @@ private fun openWithSystem(context: Context, file: File) {
             setDataAndType(uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "Open with"))
+        context.startActivity(Intent.createChooser(intent, context.getString(R.string.notes_open_with)))
     } catch (e: Exception) {
-        Toast.makeText(context, "No app can open this file", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, R.string.notes_no_app_open_file, Toast.LENGTH_SHORT).show()
     }
 }

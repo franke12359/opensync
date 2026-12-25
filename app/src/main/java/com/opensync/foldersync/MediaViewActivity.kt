@@ -2,9 +2,9 @@ package com.opensync.foldersync
 
 import android.net.Uri
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -51,7 +51,8 @@ private val VIDEO_EXTS = listOf(".mp4", ".mkv", ".webm", ".avi", ".mov", ".3gp",
  * a default picture/video player. Nothing but the picture is shown (no bars, no controls). For
  * file:// opens the folder is enumerated so a horizontal swipe jumps straight to the next item.
  */
-class MediaViewActivity : ComponentActivity() {
+class MediaViewActivity : AppCompatActivity() {
+    /** Initializes the component and restores state provided by the Android lifecycle. */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -71,17 +72,20 @@ class MediaViewActivity : ComponentActivity() {
         }
     }
 
+    /** Handles the window focus changed callback and updates the associated component state. */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemBars()
     }
 
+    /** Provides the hide system bars result required by the media view activity component. */
     private fun hideSystemBars() {
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
+    /** Builds playlist from the supplied inputs. */
     private fun buildPlaylist(data: Uri): Pair<List<MediaEntry>, Int> {
         if (data.scheme == "file") {
             val file = File(data.path.orEmpty())
@@ -104,9 +108,12 @@ class MediaViewActivity : ComponentActivity() {
     }
 }
 
+/** Reports whether image holds in the current context. */
 private fun isImage(name: String) = name.lowercase().let { n -> IMAGE_EXTS.any { n.endsWith(it) } }
+/** Reports whether video is true in the current context. */
 private fun isVideo(name: String) = name.lowercase().let { n -> VIDEO_EXTS.any { n.endsWith(it) } }
 
+/** Renders the media swiper UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun MediaSwiper(items: List<MediaEntry>, startIndex: Int) {
     var index by remember { mutableStateOf(startIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))) }
@@ -189,6 +196,7 @@ private fun SwipeImage(uri: Uri, onPrev: () -> Unit, onNext: () -> Unit) {
     )
 }
 
+/** Renders the video page UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun VideoPage(uri: Uri, onPrev: () -> Unit, onNext: () -> Unit) {
     val context = LocalContext.current

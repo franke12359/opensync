@@ -11,12 +11,14 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.clickable
 import com.opensync.foldersync.ui.common.verticalScrollbar
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -36,7 +38,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -48,12 +52,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
+import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.opensync.foldersync.Graph
+import com.opensync.foldersync.R
 import com.opensync.foldersync.backup.SettingsBackup
 import com.opensync.foldersync.ui.PermissionUtil
 import com.opensync.foldersync.update.AppPrefs
@@ -68,22 +76,33 @@ import kotlinx.coroutines.withContext
 
 data class UpdateSource(val owner: String, val repo: String)
 
-private enum class SettingsInfoDialog(val title: String, val message: String) {
-    COPYRIGHT(
-        "Copyright",
-        "Copyright © 2026 OpenSync contributors.\n\n" +
-            "Third-party components remain subject to the terms set by their respective rights holders."
-    ),
-    PRIVACY(
-        "Privacy",
-        "OpenSync is designed for local file management and synchronization. It contains no advertising or analytics SDKs.\n\n" +
-            "Your data stays on your device unless you configure an online account, start a sync, use cloud sign-in, or enable update checking. " +
-            "For these actions, the selected storage or provider receives the information needed to complete them, such as connection details, file names, and file contents.\n\n" +
-            "The optional update check contacts GitHub only when an update repository is configured. Automatic checks run at most once per day while the app process is active; downloads start only after you choose to install an update.\n\n" +
-            "Account credentials are stored encrypted using Android Keystore. OpenSync uses the permissions you grant to access files and provide app features."
-    )
+data class BackupMailSettings(
+    val enabled: Boolean,
+    val recipient: String,
+    val host: String,
+    val port: String,
+    val username: String,
+    val sender: String,
+    val implicitTls: Boolean,
+    val hasPassword: Boolean
+)
+
+private enum class SettingsInfoDialog(val titleRes: Int, val messageRes: Int) {
+    COPYRIGHT(R.string.copyright_dialog_title, R.string.copyright_dialog_text),
+    PRIVACY(R.string.privacy_dialog_title, R.string.privacy_dialog_text)
 }
 
+/** One supported app locale; an empty [tag] restores the system language. */
+private data class AppLanguageOption(val tag: String, val labelRes: Int)
+
+private val appLanguageOptions = listOf(
+    AppLanguageOption("", R.string.language_system),
+    AppLanguageOption("en", R.string.language_english),
+    AppLanguageOption("de", R.string.language_german),
+    AppLanguageOption("da", R.string.language_danish)
+)
+
+/** Holds settings-screen state and applies changes to persisted app preferences and workers. */
 class SettingsViewModel : ViewModel() {
 
     private val prefs = AppPrefs(Graph.appContext)
@@ -91,13 +110,18 @@ class SettingsViewModel : ViewModel() {
     private val _source = MutableStateFlow(UpdateSource(prefs.updateOwner, prefs.updateRepo))
     val source = _source.asStateFlow()
 
+    private val _backupMail = MutableStateFlow(readBackupMailSettings())
+    val backupMail = _backupMail.asStateFlow()
+
     /** Shared with the check that runs when the app is opened. */
     val update = AppUpdater.state
 
+    /** Enqueues a one-time run for every configured folder pair. */
     fun syncAllNow() = viewModelScope.launch {
         Graph.database.folderPairDao().getAll().forEach { Graph.syncManager.enqueueOneTime(it.id) }
     }
 
+    /** Rebuilds the persisted background schedule from the current folder-pair settings. */
     fun rescheduleAll() = viewModelScope.launch { Graph.syncManager.rescheduleAll() }
 
     private val _backupStatus = MutableStateFlow<String?>(null)
@@ -105,49 +129,122 @@ class SettingsViewModel : ViewModel() {
 
     /** Write accounts, folder pairs and app settings to [dest], sealed under [passphrase]. */
     fun exportSettings(dest: Uri, passphrase: String) = viewModelScope.launch {
-        _backupStatus.value = "Saving…"
+        _backupStatus.value = Graph.appContext.getString(R.string.saving_ellipsis)
         _backupStatus.value = runCatching {
             val bytes = SettingsBackup.export(passphrase.toCharArray())
             withContext(Dispatchers.IO) {
                 (Graph.appContext.contentResolver.openOutputStream(dest, "wt")
-                    ?: throw IllegalStateException("Can't write to that location")).use { it.write(bytes) }
+                    ?: throw IllegalStateException(Graph.appContext.getString(R.string.cannot_write_location))).use { it.write(bytes) }
             }
-            "Settings saved. Keep the file and its passphrase somewhere you can reach from the new phone."
-        }.getOrElse { "Couldn't save settings: ${it.message}" }
+            Graph.appContext.getString(R.string.settings_saved_instructions)
+        }.getOrElse { Graph.appContext.getString(R.string.settings_saved_error, it.message.orEmpty()) }
     }
 
+    /** Restores settings from [src], then refreshes the UI state affected by the import. */
     fun importSettings(src: Uri, passphrase: String) = viewModelScope.launch {
-        _backupStatus.value = "Loading…"
+        _backupStatus.value = Graph.appContext.getString(R.string.loading_ellipsis)
         _backupStatus.value = runCatching {
             val bytes = withContext(Dispatchers.IO) {
                 Graph.appContext.contentResolver.openInputStream(src)?.use { it.readBytes() }
-                    ?: throw IllegalStateException("Can't read that file")
+                    ?: throw IllegalStateException(Graph.appContext.getString(R.string.cannot_read_file))
             }
             val result = SettingsBackup.restore(bytes, passphrase.toCharArray())
             // The update source may have just been filled in.
             _source.value = UpdateSource(prefs.updateOwner, prefs.updateRepo)
+            _backupMail.value = readBackupMailSettings()
             AppUpdater.sourceChanged()
             result.summary()
-        }.getOrElse { it.message ?: "Couldn't load settings" }
+        }.getOrElse { it.message ?: Graph.appContext.getString(R.string.settings_load_error) }
     }
 
+    /** Persists the GitHub owner used by the optional update checker. */
     fun setOwner(v: String) {
         prefs.updateOwner = v.trim()
         _source.update { it.copy(owner = v) }
         AppUpdater.sourceChanged()
     }
 
+    /** Persists the GitHub repository and invalidates results for the previous update source. */
     fun setRepo(v: String) {
         prefs.updateRepo = v.trim()
         _source.update { it.copy(repo = v) }
         AppUpdater.sourceChanged()
     }
 
+    /** Enables or disables sending a report after a completed backup. */
+    fun setBackupEmailEnabled(v: Boolean) {
+        prefs.backupEmailEnabled = v
+        _backupMail.update { it.copy(enabled = v) }
+    }
+
+    /** Stores the destination address for backup reports. */
+    fun setBackupEmailRecipient(v: String) {
+        prefs.backupEmailRecipient = v.trim()
+        _backupMail.update { it.copy(recipient = v) }
+    }
+
+    /** Stores the SMTP server host used for backup-report delivery. */
+    fun setBackupSmtpHost(v: String) {
+        prefs.backupSmtpHost = v.trim()
+        _backupMail.update { it.copy(host = v) }
+    }
+
+    /** Stores the SMTP port as entered; it is validated before sending. */
+    fun setBackupSmtpPort(v: String) {
+        prefs.backupSmtpPort = v
+        _backupMail.update { it.copy(port = v) }
+    }
+
+    /** Stores the optional SMTP login name. */
+    fun setBackupSmtpUsername(v: String) {
+        prefs.backupSmtpUsername = v.trim()
+        _backupMail.update { it.copy(username = v) }
+    }
+
+    /** Stores the sender address used in backup-report messages. */
+    fun setBackupSmtpSender(v: String) {
+        prefs.backupSmtpSender = v.trim()
+        _backupMail.update { it.copy(sender = v) }
+    }
+
+    /** Selects implicit TLS instead of required STARTTLS for the SMTP connection. */
+    fun setBackupSmtpImplicitTls(v: Boolean) {
+        prefs.backupSmtpImplicitTls = v
+        _backupMail.update { it.copy(implicitTls = v) }
+    }
+
+    /** Persists the SMTP password through [AppPrefs], which encrypts it with the Android Keystore. */
+    fun setBackupSmtpPassword(v: String) {
+        prefs.backupSmtpPassword = v
+        _backupMail.update { it.copy(hasPassword = v.isNotEmpty()) }
+    }
+
+    /** Removes the saved SMTP password and clears its presence indicator. */
+    fun clearBackupSmtpPassword() {
+        prefs.backupSmtpPassword = ""
+        _backupMail.update { it.copy(hasPassword = false) }
+    }
+
+    /** Builds the UI model from persisted SMTP and backup-report preferences. */
+    private fun readBackupMailSettings() = BackupMailSettings(
+        enabled = prefs.backupEmailEnabled,
+        recipient = prefs.backupEmailRecipient,
+        host = prefs.backupSmtpHost,
+        port = prefs.backupSmtpPort,
+        username = prefs.backupSmtpUsername,
+        sender = prefs.backupSmtpSender,
+        implicitTls = prefs.backupSmtpImplicitTls,
+        hasPassword = prefs.hasBackupSmtpPassword
+    )
+
+    /** Starts an explicit update check for the currently configured GitHub source. */
     fun checkForUpdates() = _source.value.let { AppUpdater.check(it.owner.trim(), it.repo.trim()) }
 
+    /** Starts downloading and installing the release currently selected by [AppUpdater]. */
     fun downloadAndInstall() = AppUpdater.downloadAndInstall()
 }
 
+/** Displays app permissions, language, backup, SMTP report, and update settings. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -157,6 +254,19 @@ fun SettingsScreen(
     val context = LocalContext.current
     val updateState by vm.update.collectAsState()
     val source by vm.source.collectAsState()
+    val backupMail by vm.backupMail.collectAsState()
+    var selectedLanguageTag by remember {
+        mutableStateOf(AppCompatDelegate.getApplicationLocales().toLanguageTags())
+    }
+    var showLanguageDialog by remember { mutableStateOf(false) }
+    val selectedLanguageCode = selectedLanguageTag.substringBefore(',').substringBefore('-')
+    val selectedLanguage = appLanguageOptions.firstOrNull { it.tag == selectedLanguageCode }
+        ?: appLanguageOptions.first()
+    val selectLanguage: (AppLanguageOption) -> Unit = { option ->
+        selectedLanguageTag = option.tag
+        AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(option.tag))
+        showLanguageDialog = false
+    }
 
     var filesGranted by remember { mutableStateOf(PermissionUtil.hasAllFilesAccess()) }
     val filesLauncher = rememberLauncherForActivityResult(
@@ -198,9 +308,9 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Settings") },
+                title = { Text(stringResource(R.string.settings)) },
                 navigationIcon = {
-                    IconButton(onClick = openDrawer) { Icon(Icons.Filled.Menu, contentDescription = "Menu") }
+                    IconButton(onClick = openDrawer) { Icon(Icons.Filled.Menu, contentDescription = stringResource(R.string.menu)) }
                 }
             )
         }
@@ -214,94 +324,194 @@ fun SettingsScreen(
                 .verticalScroll(scrollState),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Permissions", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.permissions), style = MaterialTheme.typography.titleMedium)
             SettingRow(
-                title = "All files access",
-                subtitle = if (filesGranted) "Granted" else "Required to browse and sync any folder",
-                actionLabel = if (filesGranted) null else "Grant",
+                title = stringResource(R.string.all_files_access),
+                subtitle = stringResource(if (filesGranted) R.string.granted else R.string.required_browse_sync),
+                actionLabel = if (filesGranted) null else stringResource(R.string.grant),
                 onAction = { filesLauncher.launch(PermissionUtil.allFilesIntent(context)) }
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 SettingRow(
-                    title = "Notifications",
-                    subtitle = if (notifGranted) "Granted" else "Show sync progress notifications",
-                    actionLabel = if (notifGranted) null else "Enable",
+                    title = stringResource(R.string.notifications),
+                    subtitle = stringResource(if (notifGranted) R.string.granted else R.string.show_sync_notifications),
+                    actionLabel = if (notifGranted) null else stringResource(R.string.enable),
                     onAction = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
                 )
             }
 
             HorizontalDivider()
-            Text("Backup", style = MaterialTheme.typography.titleMedium)
-            Button(onClick = { vm.syncAllNow() }, modifier = Modifier.fillMaxWidth()) {
-                Text("Sync all pairs now")
-            }
-            OutlinedButton(onClick = { vm.rescheduleAll() }, modifier = Modifier.fillMaxWidth()) {
-                Text("Re-apply background schedules")
+            Text(stringResource(R.string.app_language), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.app_language_description),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = { showLanguageDialog = true },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(selectedLanguage.labelRes))
             }
 
             HorizontalDivider()
-            Text("Move to a new phone", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.backup), style = MaterialTheme.typography.titleMedium)
+            Button(onClick = { vm.syncAllNow() }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.sync_all_pairs_now))
+            }
+            OutlinedButton(onClick = { vm.rescheduleAll() }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.reapply_background_schedules))
+            }
+
+            HorizontalDivider()
+            Text(stringResource(R.string.backup_email_smtp), style = MaterialTheme.typography.titleMedium)
             Text(
-                "Save your accounts (with their passwords), folder pairs and app settings to one " +
-                    "passphrase-protected file, then load it on the new phone. Loading adds to what's " +
-                    "already there — it never deletes anything. The vault and sync history aren't included.",
+                stringResource(R.string.backup_email_description),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(stringResource(R.string.send_reports_after_backup))
+                Switch(checked = backupMail.enabled, onCheckedChange = vm::setBackupEmailEnabled)
+            }
+            if (backupMail.enabled) {
+                OutlinedTextField(
+                    value = backupMail.recipient,
+                    onValueChange = vm::setBackupEmailRecipient,
+                    label = { Text(stringResource(R.string.recipient_email)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = backupMail.host,
+                    onValueChange = vm::setBackupSmtpHost,
+                    label = { Text(stringResource(R.string.smtp_server)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = backupMail.port,
+                    onValueChange = vm::setBackupSmtpPort,
+                    label = { Text(stringResource(R.string.smtp_port)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = backupMail.sender,
+                    onValueChange = vm::setBackupSmtpSender,
+                    label = { Text(stringResource(R.string.sender_email)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = backupMail.username,
+                    onValueChange = vm::setBackupSmtpUsername,
+                    label = { Text(stringResource(R.string.smtp_username_optional)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                var smtpPassword by remember { mutableStateOf("") }
+                OutlinedTextField(
+                    value = smtpPassword,
+                    onValueChange = { value ->
+                        smtpPassword = value
+                        if (value.isNotEmpty()) vm.setBackupSmtpPassword(value)
+                    },
+                    label = { Text(stringResource(R.string.smtp_password_optional)) },
+                    placeholder = { if (backupMail.hasPassword) Text(stringResource(R.string.saved_enter_new_password)) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (backupMail.hasPassword) {
+                    TextButton(onClick = {
+                        smtpPassword = ""
+                        vm.clearBackupSmtpPassword()
+                    }) { Text(stringResource(R.string.clear_saved_smtp_password)) }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.use_implicit_tls))
+                        Text(
+                            stringResource(if (backupMail.implicitTls) R.string.typically_port_465 else R.string.require_starttls_port_587),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = backupMail.implicitTls,
+                        onCheckedChange = vm::setBackupSmtpImplicitTls
+                    )
+                }
+            }
+
+            HorizontalDivider()
+            Text(stringResource(R.string.move_to_new_phone), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.move_settings_description),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Button(onClick = { askExportPassphrase = true }, modifier = Modifier.fillMaxWidth()) {
-                Text("Save settings to a file")
+                Text(stringResource(R.string.save_settings_to_file))
             }
             OutlinedButton(onClick = { importLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
-                Text("Load settings from a file")
+                Text(stringResource(R.string.load_settings_from_file))
             }
             backupStatus?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
 
             HorizontalDivider()
-            Text("Background reliability", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.background_reliability), style = MaterialTheme.typography.titleMedium)
             Text(
-                "Scheduled backups run through Android's WorkManager, so they keep working when the app " +
-                    "is closed and after a reboot. On some phones battery optimization can still pause them — " +
-                    "allow unrestricted background use for reliable syncing.",
+                stringResource(R.string.background_reliability_description),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             SettingRow(
-                title = "Battery optimization",
-                subtitle = if (batteryUnrestricted) "Unrestricted — backups can run anytime"
-                else "Optimized — background syncs may be delayed or skipped",
-                actionLabel = if (batteryUnrestricted) null else "Allow",
+                title = stringResource(R.string.battery_optimization),
+                subtitle = stringResource(if (batteryUnrestricted) R.string.battery_unrestricted else R.string.battery_optimized),
+                actionLabel = if (batteryUnrestricted) null else stringResource(R.string.allow),
                 onAction = { runCatching { batteryLauncher.launch(ignoreBatteryIntent(context)) } }
             )
             Text(
-                "Samsung: also go to Settings → Battery → Background usage limits, remove OpenSync from " +
-                    "\"Sleeping apps\"/\"Deep sleeping apps\", and turn off \"Put unused apps to sleep\".",
+                stringResource(R.string.samsung_battery_help),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             HorizontalDivider()
-            Text("App updates (GitHub)", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.app_updates_github), style = MaterialTheme.typography.titleMedium)
             Text(
-                "Point this at the GitHub repo where you publish releases. Each release should attach the new .apk. " +
-                    "The app checks it whenever it's opened and offers new versions.",
+                stringResource(R.string.app_updates_description),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             OutlinedTextField(
                 value = source.owner,
                 onValueChange = vm::setOwner,
-                label = { Text("GitHub owner / username") },
+                label = { Text(stringResource(R.string.github_owner_username)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
                 value = source.repo,
                 onValueChange = vm::setRepo,
-                label = { Text("Repository name") },
+                label = { Text(stringResource(R.string.repository_name)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            Text("Installed version: ${AppUpdater.currentVersion}", style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.installed_version, AppUpdater.currentVersion), style = MaterialTheme.typography.bodyMedium)
 
             Button(
                 onClick = { vm.checkForUpdates() },
@@ -315,7 +525,7 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onPrimary
                     )
                 }
-                Text("Check for updates")
+                Text(stringResource(R.string.check_for_updates))
             }
 
             updateState.status?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
@@ -338,17 +548,16 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Download & install ${updateState.available!!.tag}")
+                        Text(stringResource(R.string.download_install, updateState.available!!.tag))
                     }
                 }
             }
 
             HorizontalDivider()
-            Text("About", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.about), style = MaterialTheme.typography.titleMedium)
             Text("OpenSync ${AppUpdater.currentVersion}", style = MaterialTheme.typography.bodyMedium)
             Text(
-                "A free, ad-free file manager, gallery and folder-sync app. " +
-                    "Local, SMB (Windows), FTP, SFTP and WebDAV.",
+                stringResource(R.string.app_description),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -356,13 +565,13 @@ fun SettingsScreen(
                 onClick = { infoDialog = SettingsInfoDialog.COPYRIGHT },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Copyright")
+                Text(stringResource(R.string.copyright))
             }
             OutlinedButton(
                 onClick = { infoDialog = SettingsInfoDialog.PRIVACY },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Privacy")
+                Text(stringResource(R.string.privacy))
             }
         }
     }
@@ -370,25 +579,28 @@ fun SettingsScreen(
     infoDialog?.let { dialog ->
         AlertDialog(
             onDismissRequest = { infoDialog = null },
-            title = { Text(dialog.title) },
+            title = { Text(stringResource(dialog.titleRes)) },
             text = {
                 Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
-                    Text(dialog.message, style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(dialog.messageRes), style = MaterialTheme.typography.bodyMedium)
                 }
             },
             confirmButton = {
-                TextButton(onClick = { infoDialog = null }) { Text("Close") }
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    OutlinedButton(onClick = { infoDialog = null }) {
+                        Text(stringResource(R.string.close))
+                    }
+                }
             }
         )
     }
 
     if (askExportPassphrase) {
         PassphraseDialog(
-            title = "Protect the backup",
-            message = "The file holds your account passwords, so it's encrypted. You'll need this " +
-                "passphrase to load it — it can't be recovered.",
+            title = stringResource(R.string.protect_backup),
+            message = stringResource(R.string.backup_encryption_explanation),
             confirm = true,
-            actionLabel = "Next",
+            actionLabel = stringResource(R.string.next),
             onDismiss = { askExportPassphrase = false },
             onDone = { pass ->
                 askExportPassphrase = false
@@ -399,10 +611,10 @@ fun SettingsScreen(
     }
     importSource?.let { src ->
         PassphraseDialog(
-            title = "Backup passphrase",
-            message = "Enter the passphrase this backup was saved with.",
+            title = stringResource(R.string.backup_passphrase),
+            message = stringResource(R.string.enter_backup_passphrase),
             confirm = false,
-            actionLabel = "Load",
+            actionLabel = stringResource(R.string.load),
             onDismiss = { importSource = null },
             onDone = { pass ->
                 importSource = null
@@ -410,8 +622,39 @@ fun SettingsScreen(
             }
         )
     }
+
+    if (showLanguageDialog) {
+        AlertDialog(
+            onDismissRequest = { showLanguageDialog = false },
+            title = { Text(stringResource(R.string.choose_app_language)) },
+            text = {
+                Column {
+                    appLanguageOptions.forEach { option ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectLanguage(option) },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = selectedLanguage.tag == option.tag,
+                                onClick = { selectLanguage(option) }
+                            )
+                            Text(stringResource(option.labelRes))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLanguageDialog = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
 }
 
+/** Prompts for a passphrase and, for new backups, requires a matching confirmation. */
 @Composable
 private fun PassphraseDialog(
     title: String,
@@ -433,7 +676,7 @@ private fun PassphraseDialog(
                 OutlinedTextField(
                     value = pass,
                     onValueChange = { pass = it },
-                    label = { Text("Passphrase") },
+                    label = { Text(stringResource(R.string.passphrase)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -443,7 +686,7 @@ private fun PassphraseDialog(
                     OutlinedTextField(
                         value = again,
                         onValueChange = { again = it },
-                        label = { Text("Repeat passphrase") },
+                        label = { Text(stringResource(R.string.repeat_passphrase)) },
                         singleLine = true,
                         isError = mismatch,
                         visualTransformation = PasswordVisualTransformation(),
@@ -459,10 +702,11 @@ private fun PassphraseDialog(
                 enabled = pass.isNotEmpty() && (!confirm || pass == again)
             ) { Text(actionLabel) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
 }
 
+/** Displays a setting label and optional action button in one aligned row. */
 @Composable
 private fun SettingRow(
     title: String,
@@ -482,17 +726,20 @@ private fun SettingRow(
     }
 }
 
+/** Returns whether this API level requires notification permission and it is already granted. */
 private fun hasNotificationPermission(context: android.content.Context): Boolean =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
     } else true
 
+/** Checks whether Android currently exempts the app from battery-optimization restrictions. */
 private fun isIgnoringBattery(context: Context): Boolean {
     val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     return pm.isIgnoringBatteryOptimizations(context.packageName)
 }
 
+/** Creates the system-settings intent used to request the battery-optimization exemption. */
 private fun ignoreBatteryIntent(context: Context): Intent =
     Intent(
         Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,

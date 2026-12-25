@@ -37,6 +37,7 @@ object NotePdf {
     private val SHADE = Color.rgb(0xF0, 0xF0, 0xF4)
     private val LINK = Color.rgb(0x05, 0x63, 0xC1)
 
+    /** Renders the content using the supplied state. */
     fun render(blocks: List<Block>, baseDir: File?, letter: Boolean): ByteArray {
         val pageW = if (letter) 612 else 595
         val pageH = if (letter) 792 else 842
@@ -47,6 +48,7 @@ object NotePdf {
         var page: PdfDocument.Page? = null
         var y = MARGIN
 
+        /** Creates a page in the current context. */
         fun newPage(): Canvas {
             page?.let { pdf.finishPage(it) }
             pageNo++
@@ -79,6 +81,7 @@ object NotePdf {
             }
         }
 
+        /** Provides the gap result required by the note pdf component. */
         fun gap(pt: Float) { y += pt }
 
         for ((index, b) in blocks.withIndex()) {
@@ -173,8 +176,10 @@ object NotePdf {
         return out.toByteArray()
     }
 
+    /** Provides the fill result required by the note pdf component. */
     private fun fill(c: Int) = Paint().apply { color = c; style = Paint.Style.FILL }
 
+    /** Provides the layout result required by the note pdf component. */
     private fun layout(
         text: CharSequence,
         width: Float,
@@ -199,6 +204,7 @@ object NotePdf {
             .build()
     }
 
+    /** Provides the spanned result required by the note pdf component. */
     private fun spanned(runs: List<Run>, bold: Boolean = false): SpannableStringBuilder {
         val sb = SpannableStringBuilder()
         for (r in runs) {
@@ -206,6 +212,7 @@ object NotePdf {
             sb.append(r.text)
             val end = sb.length
             if (start == end) continue
+            /** Produces span for the note pdf workflow. */
             fun span(what: Any) = sb.setSpan(what, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             val style = (if (r.bold || bold) Typeface.BOLD else 0) or (if (r.italic) Typeface.ITALIC else 0)
             if (style != 0) span(StyleSpan(style))
@@ -224,6 +231,7 @@ object NotePdf {
         return sb
     }
 
+    /** Decodes the value from its serialized representation. */
     private fun decode(f: File, maxWidth: Int): Bitmap? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(f.absolutePath, bounds)

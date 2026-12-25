@@ -7,6 +7,9 @@ Entwicklung und Wartung, keine Laufzeit- oder Sicherheitszertifizierung.
 
 - Ein Gradle-Projekt mit einem Android-App-Modul (`:app`), Kotlin und Jetpack Compose.
 - Compose Navigation bildet die Hauptnavigation; Material 3 stellt die UI-Komponenten bereit.
+- Android-String-Ressourcen in `values`, `values-de` und `values-da` stellen englische, deutsche
+  und dänische Texte bereit. AppCompat verwaltet die optionale App-Sprachwahl; ohne Override folgt
+  Android der Systemsprache.
 - Room persistiert Konten, Synchronisierungspaare, Protokolle und den letzten
   Zwei-Wege-Synchronisierungszustand. KSP generiert den Room-Code.
 - WorkManager führt einmalige und geplante Synchronisierungen im Hintergrund aus.
@@ -60,6 +63,11 @@ Transportoptionen sind in [security.md](security.md) zusammengefasst.
 5. `SyncWorker` führt Hintergrundaufträge aus. Manuelle Läufe werden als Einzelaufträge gestartet;
    `SyncManager` verwaltet zusätzlich Intervall- und Tagespläne mit Netzwerk- und Ladebedingungen.
 
+Backup-Läufe erhalten in Room ein fortlaufendes Detailprotokoll, das bei einer späteren Ausführung
+nach einem Abbruch wiederaufgenommen wird. Ist der SMTP-Bericht aktiviert und konfiguriert, versucht
+`SyncManager` den Bericht nach Abschluss zu versenden; die Einstellung begrenzt Versuche auf einen
+pro lokalem Kalendertag.
+
 Die Synchronisierung ist dateisystemübergreifend, daher können Metadaten wie Zeitstempel je nach
 Provider unterschiedliche Genauigkeit oder Unterstützung haben. Vor Tests mit aktivierter
 Löschweitergabe sollte ein entbehrlicher Testordner verwendet werden.
@@ -72,7 +80,8 @@ Löschweitergabe sollte ein entbehrlicher Testordner verwendet werden.
   lokale Daten verwerfen.
 - `crypto/`: AES-GCM-Verschlüsselung von Kontokennwörtern mit einem Schlüssel aus dem Android
   Keystore.
-- `backup/`: passwortgeschützter Export/Import ausgewählter Konten, Paare und App-Einstellungen.
+- `backup/`: passwortgeschützter Export/Import ausgewählter Konten, Paare und App-Einstellungen
+  sowie der TLS-geschützte SMTP-Versand von Backup-Berichten.
 - `notes/` und `widget/`: Notizmodell, Datei-/Remote-Notizen sowie Homescreen-Widgets.
 - `pdf/`, `videoedit/` und Fotoeditor-Dateien im Paketstamm: Dokumenten- und Medienbearbeitung.
 - `vault/`: verschlüsselter Dateispeicher mit eigenem Schlüssel- und Indexformat.
@@ -95,6 +104,7 @@ SDK-Pfad vorgesehen und wird nicht eingecheckt.
 
 ## Veröffentlichung
 
-`.github/workflows/release.yml` baut bei Tags der Form `v*` oder manuellem Workflow-Aufruf ein
-Release-APK. Die Version wird dabei aus dem Tag bzw. Eingabewert abgeleitet und die Signierung aus
-GitHub-Secrets konfiguriert. Einzelheiten stehen in [RELEASING.md](RELEASING.md).
+`.github/workflows/release.yml` baut bei passenden `v*`-Tags oder manuellem Workflow-Aufruf ein
+Release-APK. `versionName` und `versionCode` stammen ausschließlich aus `version.properties`; der
+Tag muss zu `versionName` passen. Die Signierung wird in CI aus GitHub-Secrets konfiguriert.
+Einzelheiten stehen in [RELEASING.md](RELEASING.md).

@@ -15,6 +15,7 @@ internal class GifEncoder(private val out: OutputStream, private val width: Int,
         require(width in 1..0xFFFF && height in 1..0xFFFF) { "Bad GIF size ${width}x$height" }
     }
 
+    /** Starts the operation using the current configuration. */
     private fun start() {
         out.write("GIF89a".toByteArray(Charsets.US_ASCII))
         // Logical screen descriptor, with a 256-entry global colour table.
@@ -57,11 +58,13 @@ internal class GifEncoder(private val out: OutputStream, private val width: Int,
         out.flush()
     }
 
+    /** Provides the write short result required by the gif encoder component. */
     private fun writeShort(v: Int) {
         out.write(v and 0xFF)
         out.write((v ushr 8) and 0xFF)
     }
 
+    /** Provides the quantize result required by the gif encoder component. */
     private fun quantize(argb: IntArray): ByteArray {
         val idx = ByteArray(argb.size)
         var i = 0
@@ -87,11 +90,13 @@ internal class GifEncoder(private val out: OutputStream, private val width: Int,
     private var bitBuf = 0
     private var bitCount = 0
 
+    /** Provides the lzw encode result required by the gif encoder component. */
     private fun lzwEncode(pixels: ByteArray) {
         val clear = 256
         val eoi = 257
         val keys = IntArray(TABLE_SIZE)
         val codes = IntArray(TABLE_SIZE)
+        /** Produces reset for the gif encoder workflow. */
         fun reset() = keys.fill(-1)
         reset()
         var codeSize = 9
@@ -131,6 +136,7 @@ internal class GifEncoder(private val out: OutputStream, private val width: Int,
         out.write(0) // block terminator
     }
 
+    /** Provides the emit result required by the gif encoder component. */
     private fun emit(code: Int, size: Int) {
         bitBuf = bitBuf or (code shl bitCount)
         bitCount += size
@@ -141,11 +147,13 @@ internal class GifEncoder(private val out: OutputStream, private val width: Int,
         }
     }
 
+    /** Provides the push byte result required by the gif encoder component. */
     private fun pushByte(b: Int) {
         block[blockLen++] = b.toByte()
         if (blockLen == 255) flushBlock()
     }
 
+    /** Provides the flush block result required by the gif encoder component. */
     private fun flushBlock() {
         if (blockLen == 0) return
         out.write(blockLen)
@@ -162,6 +170,7 @@ internal class GifEncoder(private val out: OutputStream, private val width: Int,
         private val BAYER = floatArrayOf(0f, 8f, 2f, 10f, 12f, 4f, 14f, 6f, 3f, 11f, 1f, 9f, 15f, 7f, 13f, 5f)
             .map { it - 7.5f }.toFloatArray()
 
+        /** Provides the level result required by the gif encoder component. */
         private fun level(v: Float, step: Float, max: Int): Int = (v / step).roundToInt().coerceIn(0, max)
 
         /** Nearest palette entry (levels 0..7 for red/green, 0..3 for blue). */

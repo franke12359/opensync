@@ -15,6 +15,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.opensync.foldersync.Notifications
+import com.opensync.foldersync.R
 import com.opensync.foldersync.notes.RemoteNotes
 import java.util.concurrent.TimeUnit
 
@@ -25,6 +26,7 @@ import java.util.concurrent.TimeUnit
  */
 class NotesSyncWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
 
+    /** Provides the do work result required by the notes sync worker component. */
     override suspend fun doWork(): Result {
         runCatching { RemoteNotes.syncAll() }
         return Result.success() // a failed sync just waits for the next round
@@ -33,7 +35,7 @@ class NotesSyncWorker(appContext: Context, params: WorkerParameters) : Coroutine
     /** Only reached on Android 11 and older, where expedited work runs as a foreground service. */
     override suspend fun getForegroundInfo(): ForegroundInfo = ForegroundInfo(
         NOTIFICATION_ID,
-        Notifications.progress(applicationContext, "Syncing notes", "", true, 0, 0)
+        Notifications.progress(applicationContext, applicationContext.getString(R.string.notes_widget_syncing), "", true, 0, 0)
     )
 
     companion object {
@@ -69,6 +71,7 @@ class NotesSyncWorker(appContext: Context, params: WorkerParameters) : Coroutine
             WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, request)
         }
 
+        /** Reports whether widgets is available in the current context. */
         private fun hasWidgets(context: Context): Boolean {
             val manager = AppWidgetManager.getInstance(context)
             return listOf(NotesWidgetProvider::class.java, SingleNoteWidgetProvider::class.java)

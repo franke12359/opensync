@@ -53,6 +53,7 @@ object UpdateChecker {
         }
     }
 
+    /** Provides the current version result required by the update checker component. */
     fun currentVersion(context: Context): String = try {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0"
     } catch (e: Exception) {
@@ -71,11 +72,13 @@ object UpdateChecker {
         return false
     }
 
+    /** Parses the input from its encoded representation. */
     private fun parse(v: String): List<Int> =
         v.trimStart('v', 'V').split('.', '-', '_')
             .mapNotNull { it.takeWhile(Char::isDigit).toIntOrNull() }
             .ifEmpty { listOf(0) }
 
+    /** Downloads the requested remote file to a local destination. */
     suspend fun download(url: String, dest: File, onProgress: (Int) -> Unit) = withContext(Dispatchers.IO) {
         val req = Request.Builder().url(url).header("User-Agent", "OpenSync").build()
         client.newCall(req).execute().use { resp ->
@@ -98,12 +101,15 @@ object UpdateChecker {
         }
     }
 
+    /** Reports whether install is permitted in the current context. */
     fun canInstall(context: Context): Boolean =
         context.packageManager.canRequestPackageInstalls()
 
+    /** Provides the unknown sources intent result required by the update checker component. */
     fun unknownSourcesIntent(context: Context): Intent =
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
 
+    /** Provides the install apk result required by the update checker component. */
     fun installApk(context: Context, apk: File) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
         val intent = Intent(Intent.ACTION_VIEW).apply {

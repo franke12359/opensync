@@ -12,6 +12,7 @@ import java.io.FileOutputStream
 /** Converts a note file into an editable Markdown (.md) note next to the original. */
 object NoteConverter {
 
+    /** Converts the current value to markdown. */
     suspend fun toMarkdown(context: Context, src: File): File? =
         if (src.extension.equals("pdf", ignoreCase = true)) pdfToMarkdown(src)
         else rawToMarkdown(context, src)
@@ -77,6 +78,7 @@ object NoteConverter {
         runCatching { md.writeText(sb.toString()); md }.getOrNull()
     }
 
+    /** Provides the unique md result required by the note converter component. */
     private fun uniqueMd(dir: File, base: String): File {
         var f = File(dir, "$base.md")
         var i = 2

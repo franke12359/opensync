@@ -1,5 +1,7 @@
 package com.opensync.foldersync.util
 
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.text.Normalizer
 
 /**
@@ -8,6 +10,7 @@ import java.text.Normalizer
  */
 object PathUtil {
 
+    /** Provides the normalize result required by the path util component. */
     fun normalize(path: String): String {
         var p = path.replace('\\', '/')
         while (p.contains("//")) p = p.replace("//", "/")
@@ -30,11 +33,13 @@ object PathUtil {
         return if (r.isEmpty()) b else "$b/$r"
     }
 
+    /** Provides the child rel result required by the path util component. */
     fun childRel(parentRel: String, name: String): String {
         val p = parentRel.trim('/')
         return if (p.isEmpty()) name else "$p/$name"
     }
 
+    /** Provides the name result required by the path util component. */
     fun name(rel: String): String {
         val r = rel.trim('/')
         val i = r.lastIndexOf('/')
@@ -58,6 +63,41 @@ object PathUtil {
         .replace("ẞ", "SS")
         .replace("ß", "ss")
         .replace(' ', '_')
+
+    /** Shortens a filename to the common 255-byte component limit without splitting Unicode characters. */
+    fun shortenFileName(name: String): String {
+        if (name.toByteArray(StandardCharsets.UTF_8).size <= MAX_FILE_NAME_BYTES) return name
+
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(name.toByteArray(StandardCharsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val marker = "~${digest.take(16)}"
+        val extensionStart = name.lastIndexOf('.').takeIf { it > 0 && it < name.lastIndex }
+        val extension = extensionStart?.let { name.substring(it) }.orEmpty()
+        val markerBytes = marker.toByteArray(StandardCharsets.UTF_8).size
+        val extensionBudget = (MAX_FILE_NAME_BYTES - markerBytes - 1).coerceAtLeast(0)
+        val safeExtension = takeUtf8Prefix(extension, extensionBudget)
+        val prefixBudget = (MAX_FILE_NAME_BYTES - markerBytes - safeExtension.toByteArray(StandardCharsets.UTF_8).size)
+            .coerceAtLeast(0)
+        val base = extensionStart?.let { name.substring(0, it) } ?: name
+        return takeUtf8Prefix(base, prefixBudget) + marker + safeExtension
+    }
+
+    /** Returns the longest prefix that fits the UTF-8 byte limit without splitting a code point. */
+    private fun takeUtf8Prefix(value: String, maxBytes: Int): String {
+        var index = 0
+        var bytes = 0
+        while (index < value.length) {
+            val next = index + Character.charCount(value.codePointAt(index))
+            val codePointBytes = value.substring(index, next).toByteArray(StandardCharsets.UTF_8).size
+            if (bytes + codePointBytes > maxBytes) break
+            bytes += codePointBytes
+            index = next
+        }
+        return value.substring(0, index)
+    }
+
+    private const val MAX_FILE_NAME_BYTES = 255
 
     /** Every ancestor directory of [rel], shallowest first (excluding [rel] itself). */
     fun ancestors(rel: String): List<String> {

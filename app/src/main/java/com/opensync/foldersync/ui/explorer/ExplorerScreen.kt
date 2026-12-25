@@ -80,21 +80,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.opensync.foldersync.data.Account
+import com.opensync.foldersync.R
 import com.opensync.foldersync.files.ExplorerLocation
 import com.opensync.foldersync.files.OpenedFile
 import com.opensync.foldersync.files.SortBy
 import com.opensync.foldersync.provider.RemoteFile
 import com.opensync.foldersync.share.ShareUtil
 import com.opensync.foldersync.ui.components.StoragePermissionBanner
+import com.opensync.foldersync.ui.accountTypeLabel
+import com.opensync.foldersync.ui.sortByLabel
 import com.opensync.foldersync.ui.formatBytes
 import java.io.File
 
+/** Renders the explorer screen UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExplorerScreen(
@@ -172,7 +177,7 @@ fun ExplorerScreen(
         floatingActionButton = {
             if (!state.inSelectionMode) {
                 FloatingActionButton(onClick = { showNewFolder = true }) {
-                    Icon(Icons.Filled.CreateNewFolder, contentDescription = "New folder")
+                    Icon(Icons.Filled.CreateNewFolder, contentDescription = stringResource(R.string.new_folder_accessibility))
                 }
             }
         }
@@ -184,16 +189,16 @@ fun ExplorerScreen(
 
             if (state.hasClipboard) {
                 ActionBar(
-                    text = "Clipboard ready",
-                    confirmLabel = "Paste here",
+                    text = stringResource(R.string.clipboard_ready),
+                    confirmLabel = stringResource(R.string.paste_here),
                     onConfirm = vm::paste,
                     onCancel = vm::clearClipboard
                 )
             }
             if (state.pendingShareCount > 0) {
                 ActionBar(
-                    text = "Save ${state.pendingShareCount} shared file(s) here",
-                    confirmLabel = "Save",
+                    text = stringResource(R.string.save_shared_files, state.pendingShareCount),
+                    confirmLabel = stringResource(R.string.save),
                     onConfirm = vm::saveShared,
                     onCancel = vm::cancelShare
                 )
@@ -212,7 +217,7 @@ fun ExplorerScreen(
 
             if (state.entries.isEmpty() && !state.loading) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text("Empty folder", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.empty_folder), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
                 LazyColumn(Modifier.weight(1f).verticalScrollbar(listState), state = listState) {
@@ -233,18 +238,18 @@ fun ExplorerScreen(
 
     if (showNewFolder) {
         TextInputDialog(
-            title = "New folder",
+            title = stringResource(R.string.new_folder),
             initial = "",
-            confirmLabel = "Create",
+            confirmLabel = stringResource(R.string.create),
             onDismiss = { showNewFolder = false },
             onConfirm = { name -> vm.newFolder(name); showNewFolder = false }
         )
     }
     renameTarget?.let { target ->
         TextInputDialog(
-            title = "Rename",
+            title = stringResource(R.string.rename),
             initial = target.name,
-            confirmLabel = "Rename",
+            confirmLabel = stringResource(R.string.rename),
             onDismiss = { renameTarget = null },
             onConfirm = { name -> vm.rename(target, name); renameTarget = null }
         )
@@ -269,30 +274,32 @@ fun ExplorerScreen(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Delete ${state.selection.size} item(s)?") },
-            text = { Text("This cannot be undone.") },
+            title = { Text(stringResource(R.string.delete_items_confirm, state.selection.size)) },
+            text = { Text(stringResource(R.string.cannot_undo)) },
             confirmButton = {
-                TextButton(onClick = { showDeleteConfirm = false; vm.deleteSelected() }) { Text("Delete") }
+                TextButton(onClick = { showDeleteConfirm = false; vm.deleteSelected() }) { Text(stringResource(R.string.delete)) }
             },
-            dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text(stringResource(R.string.cancel)) } }
         )
     }
     if (showVaultConfirm) {
         AlertDialog(
             onDismissRequest = { showVaultConfirm = false },
-            title = { Text("Move to vault?") },
-            text = { Text("${state.selection.size} item(s) will be encrypted into the vault and removed from here. (Folders are skipped.)") },
+            title = { Text(stringResource(R.string.move_to_vault_confirm)) },
+            text = { Text(stringResource(R.string.vault_move_confirmation, state.selection.size)) },
             confirmButton = {
-                TextButton(onClick = { showVaultConfirm = false; vm.moveSelectedToVault() }) { Text("Move") }
+                TextButton(onClick = { showVaultConfirm = false; vm.moveSelectedToVault() }) { Text(stringResource(R.string.move)) }
             },
-            dismissButton = { TextButton(onClick = { showVaultConfirm = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showVaultConfirm = false }) { Text(stringResource(R.string.cancel)) } }
         )
     }
 }
 
+/** Returns the selected media item when exactly one item is selected. */
 private fun ExplorerViewModel.singleSelected(state: ExplorerUiState): RemoteFile? =
     state.entries.firstOrNull { it.relPath in state.selection }
 
+/** Renders the explorer top bar UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ExplorerTopBar(
@@ -310,7 +317,7 @@ private fun ExplorerTopBar(
 
     TopAppBar(
         navigationIcon = {
-            IconButton(onClick = openDrawer) { Icon(Icons.Filled.Menu, contentDescription = "Menu") }
+            IconButton(onClick = openDrawer) { Icon(Icons.Filled.Menu, contentDescription = stringResource(R.string.menu)) }
         },
         title = {
             LocationSelector(
@@ -322,27 +329,27 @@ private fun ExplorerTopBar(
         actions = {
             Box {
                 IconButton(onClick = { sortOpen = true }) {
-                    Icon(Icons.Filled.Sort, contentDescription = "Sort")
+                    Icon(Icons.Filled.Sort, contentDescription = stringResource(R.string.sort))
                 }
                 DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
                     SortBy.entries.forEach { s ->
                         val marker = if (state.sortBy == s) (if (state.ascending) " ↑" else " ↓") else ""
-                        DropdownMenuItem(text = { Text(s.label + marker) }, onClick = { onSort(s); sortOpen = false })
+                        DropdownMenuItem(text = { Text(sortByLabel(s) + marker) }, onClick = { onSort(s); sortOpen = false })
                     }
                 }
             }
             Box {
                 IconButton(onClick = { overflowOpen = true }) {
-                    Icon(Icons.Filled.SelectAll, contentDescription = "More")
+                    Icon(Icons.Filled.SelectAll, contentDescription = stringResource(R.string.more))
                 }
                 DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
-                    DropdownMenuItem(text = { Text("Select all") }, onClick = { onSelectAll(); overflowOpen = false })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.select_all)) }, onClick = { onSelectAll(); overflowOpen = false })
                     DropdownMenuItem(
-                        text = { Text(if (state.showHidden) "Hide hidden files" else "Show hidden files") },
+                        text = { Text(stringResource(if (state.showHidden) R.string.hide_hidden_files else R.string.show_hidden_files)) },
                         onClick = { onToggleHidden(); overflowOpen = false }
                     )
                     DropdownMenuItem(
-                        text = { Text("Refresh") },
+                        text = { Text(stringResource(R.string.refresh)) },
                         leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
                         onClick = { onRefresh(); overflowOpen = false }
                     )
@@ -352,6 +359,7 @@ private fun ExplorerTopBar(
     )
 }
 
+/** Renders the selection bar UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SelectionBar(
@@ -369,38 +377,38 @@ private fun SelectionBar(
 ) {
     TopAppBar(
         navigationIcon = {
-            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Cancel") }
+            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.close_selection)) }
         },
-        title = { Text("$count selected") },
+        title = { Text(stringResource(R.string.selected_count, count)) },
         actions = {
             // Keep the primary actions as icons; overflow the rest so nothing gets clipped off-screen.
-            IconButton(onClick = onShare) { Icon(Icons.Filled.Share, contentDescription = "Share") }
-            IconButton(onClick = onCopy) { Icon(Icons.Filled.ContentCopy, contentDescription = "Copy") }
-            IconButton(onClick = onCut) { Icon(Icons.Filled.ContentCut, contentDescription = "Cut") }
-            IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "Delete") }
+            IconButton(onClick = onShare) { Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.share)) }
+            IconButton(onClick = onCopy) { Icon(Icons.Filled.ContentCopy, contentDescription = stringResource(R.string.copy)) }
+            IconButton(onClick = onCut) { Icon(Icons.Filled.ContentCut, contentDescription = stringResource(R.string.cut)) }
+            IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.delete)) }
             Box {
                 var overflow by remember { mutableStateOf(false) }
                 IconButton(onClick = { overflow = true }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "More")
+                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more))
                 }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                     DropdownMenuItem(
-                        text = { Text("Move to vault") },
+                        text = { Text(stringResource(R.string.move_to_vault)) },
                         leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
                         onClick = { overflow = false; onMoveToVault() }
                     )
                     if (canRename) {
                         DropdownMenuItem(
-                            text = { Text("Details") },
+                            text = { Text(stringResource(R.string.details)) },
                             onClick = { overflow = false; onDetails() }
                         )
                         DropdownMenuItem(
-                            text = { Text("Rename") },
+                            text = { Text(stringResource(R.string.rename)) },
                             onClick = { overflow = false; onRename() }
                         )
                     }
                     DropdownMenuItem(
-                        text = { Text("Select all") },
+                        text = { Text(stringResource(R.string.select_all)) },
                         onClick = { overflow = false; onSelectAll() }
                     )
                 }
@@ -409,6 +417,7 @@ private fun SelectionBar(
     )
 }
 
+/** Renders the location selector UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun LocationSelector(
     label: String,
@@ -422,16 +431,16 @@ private fun LocationSelector(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
-            Icon(Icons.Filled.ArrowDropDown, contentDescription = "Change location")
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = stringResource(R.string.change_location))
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
-                text = { Text("Internal storage") },
+                text = { Text(stringResource(R.string.internal_storage)) },
                 onClick = { onPick(ExplorerLocation.LocalRoot, "Internal storage"); expanded = false }
             )
             accounts.forEach { acc ->
                 DropdownMenuItem(
-                    text = { Text("${acc.name} (${acc.type.label})") },
+                    text = { Text("${acc.name} (${accountTypeLabel(acc.type)})") },
                     onClick = { onPick(ExplorerLocation.Remote(acc.id), acc.name); expanded = false }
                 )
             }
@@ -439,6 +448,7 @@ private fun LocationSelector(
     }
 }
 
+/** Renders the breadcrumb UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun Breadcrumb(relDir: String, rootLabel: String, onNavigate: (String) -> Unit) {
     val segments = relDir.split('/').filter { it.isNotEmpty() }
@@ -455,6 +465,7 @@ private fun Breadcrumb(relDir: String, rootLabel: String, onNavigate: (String) -
     }
 }
 
+/** Renders the action bar UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun ActionBar(text: String, confirmLabel: String, onConfirm: () -> Unit, onCancel: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -464,12 +475,13 @@ private fun ActionBar(text: String, confirmLabel: String, onConfirm: () -> Unit,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(text, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSecondaryContainer)
-            OutlinedButton(onClick = onCancel) { Text("Cancel") }
+            OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
             TextButton(onClick = onConfirm) { Text(confirmLabel) }
         }
     }
 }
 
+/** Renders the explorer row UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ExplorerRow(
@@ -521,6 +533,7 @@ private fun ExplorerRow(
     }
 }
 
+/** Renders the text input dialog UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun TextInputDialog(
     title: String,
@@ -546,7 +559,7 @@ private fun TextInputDialog(
                 Text(confirmLabel)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
 }
 
@@ -557,16 +570,19 @@ private fun isImage(name: String): Boolean {
     return listOf(".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".heic", ".heif").any { n.endsWith(it) }
 }
 
+/** Reports whether video holds in the current context. */
 private fun isVideo(name: String): Boolean {
     val n = name.lowercase()
     return listOf(".mp4", ".mkv", ".webm", ".avi", ".mov", ".3gp", ".m4v").any { n.endsWith(it) }
 }
 
+/** Reports whether audio holds in the current context. */
 private fun isAudio(name: String): Boolean {
     val n = name.lowercase()
     return listOf(".mp3", ".flac", ".wav", ".ogg", ".m4a", ".aac").any { n.endsWith(it) }
 }
 
+/** Provides the icon for result required by the explorer screen component. */
 private fun iconFor(item: RemoteFile) = when {
     item.isDirectory -> Icons.Filled.Folder
     isImage(item.name) -> Icons.Filled.Image
@@ -614,10 +630,11 @@ private fun launchInternal(
     try {
         context.startActivity(Intent(context, cls).putExtra(pathExtra, file.absolutePath).apply(extras))
     } catch (e: Exception) {
-        Toast.makeText(context, "Couldn't open this file", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.could_not_open_file), Toast.LENGTH_SHORT).show()
     }
 }
 
+/** Opens with system in the current workflow. */
 private fun openWithSystem(context: android.content.Context, file: File) {
     try {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -630,6 +647,6 @@ private fun openWithSystem(context: android.content.Context, file: File) {
         // No createChooser(): a plain ACTION_VIEW lets Android use (and remember) the user's default.
         context.startActivity(intent)
     } catch (e: Exception) {
-        Toast.makeText(context, "No app can open this file", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.no_app_open_file), Toast.LENGTH_SHORT).show()
     }
 }

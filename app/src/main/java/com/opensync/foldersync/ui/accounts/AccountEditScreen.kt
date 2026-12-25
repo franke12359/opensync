@@ -1,15 +1,23 @@
 package com.opensync.foldersync.ui.accounts
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import com.opensync.foldersync.ui.common.verticalScrollbar
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,14 +44,17 @@ import android.net.Uri
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.opensync.foldersync.Graph
+import com.opensync.foldersync.R
 import com.opensync.foldersync.crypto.CryptoManager
 import com.opensync.foldersync.data.Account
 import com.opensync.foldersync.data.AccountType
@@ -51,7 +62,11 @@ import com.opensync.foldersync.provider.DropboxAuth
 import com.opensync.foldersync.provider.GoogleDriveAuth
 import com.opensync.foldersync.provider.OneDriveAuth
 import com.opensync.foldersync.provider.ProviderFactory
+import com.opensync.foldersync.provider.RemoteFile
 import com.opensync.foldersync.ui.components.DropdownField
+import com.opensync.foldersync.ui.accountTypeLabel
+import com.opensync.foldersync.ui.accountTypeLabelRes
+import com.opensync.foldersync.util.PathUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,6 +78,13 @@ sealed interface TestState {
     data object Testing : TestState
     data object Success : TestState
     data class Failure(val message: String) : TestState
+}
+
+sealed interface SmbRootBrowseState {
+    data object Idle : SmbRootBrowseState
+    data class Loading(val path: String) : SmbRootBrowseState
+    data class Loaded(val path: String, val folders: List<RemoteFile>) : SmbRootBrowseState
+    data class Failure(val path: String, val message: String) : SmbRootBrowseState
 }
 
 class AccountEditViewModel : ViewModel() {
@@ -77,8 +99,12 @@ class AccountEditViewModel : ViewModel() {
     private val _test = MutableStateFlow<TestState>(TestState.Idle)
     val test = _test.asStateFlow()
 
+    private val _smbRootBrowse = MutableStateFlow<SmbRootBrowseState>(SmbRootBrowseState.Idle)
+    val smbRootBrowse = _smbRootBrowse.asStateFlow()
+
     private var loaded = false
 
+    /** Loads data into the current state. */
     fun load(id: Long) {
         if (loaded) return
         loaded = true
@@ -90,14 +116,37 @@ class AccountEditViewModel : ViewModel() {
         }
     }
 
+    /** Updates the value and publishes the resulting state. */
     fun update(transform: (Account) -> Account) {
         _account.value = transform(_account.value)
         _test.value = TestState.Idle
     }
 
+    /** Updates password in the current state. */
     fun setPassword(p: String) {
         _password.value = p
         _test.value = TestState.Idle
+    }
+
+    /** Lists folders from the SMB server root using the unsaved account credentials. */
+    fun browseSmbRoot(path: String) = viewModelScope.launch {
+        val normalizedPath = PathUtil.normalize(path).trim('/')
+        _smbRootBrowse.value = SmbRootBrowseState.Loading(normalizedPath)
+        _smbRootBrowse.value = withContext(Dispatchers.IO) {
+            try {
+                val accountForBrowse = _account.value.copy(
+                    basePath = "/",
+                    passwordEnc = CryptoManager.encrypt(_password.value)
+                )
+                val folders = ProviderFactory.forAccount(accountForBrowse, "").use { provider ->
+                    provider.connect()
+                    provider.listDir(normalizedPath).filter { it.isDirectory }.sortedBy { it.name.lowercase() }
+                }
+                SmbRootBrowseState.Loaded(normalizedPath, folders)
+            } catch (e: Exception) {
+                SmbRootBrowseState.Failure(normalizedPath, e.message ?: e.javaClass.simpleName)
+            }
+        }
     }
 
     /** Fill in a default account name if the user hasn't set one (so the account can be saved). */
@@ -105,14 +154,16 @@ class AccountEditViewModel : ViewModel() {
         if (_account.value.name.isBlank()) _account.value = _account.value.copy(name = default)
     }
 
+    /** Provides the test connection result required by the account edit screen component. */
     fun testConnection() = viewModelScope.launch {
         _test.value = TestState.Testing
         val error = withContext(Dispatchers.IO) {
             try {
                 val acc = _account.value.copy(passwordEnc = CryptoManager.encrypt(_password.value))
-                val provider = ProviderFactory.forAccount(acc, "")
-                provider.connect()
-                provider.close()
+                ProviderFactory.forAccount(acc, "").use { provider ->
+                    provider.connect()
+                    if (acc.type == AccountType.SMB) provider.listDir("")
+                }
                 null
             } catch (e: Exception) {
                 e.message ?: e.javaClass.simpleName
@@ -121,6 +172,7 @@ class AccountEditViewModel : ViewModel() {
         _test.value = if (error == null) TestState.Success else TestState.Failure(error)
     }
 
+    /** Persists the value for later use. */
     fun save(onDone: () -> Unit) = viewModelScope.launch {
         val acc = _account.value.copy(passwordEnc = CryptoManager.encrypt(_password.value))
         if (acc.id == 0L) {
@@ -132,6 +184,7 @@ class AccountEditViewModel : ViewModel() {
         onDone()
     }
 
+    /** Deletes the item from the selected storage. */
     fun delete(onDone: () -> Unit) = viewModelScope.launch {
         val acc = _account.value
         if (acc.id != 0L) db.accountDao().delete(acc)
@@ -139,6 +192,7 @@ class AccountEditViewModel : ViewModel() {
     }
 }
 
+/** Renders the account edit screen UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountEditScreen(
@@ -150,7 +204,9 @@ fun AccountEditScreen(
     val account by vm.account.collectAsState()
     val password by vm.password.collectAsState()
     val testState by vm.test.collectAsState()
+    val smbRootBrowse by vm.smbRootBrowse.collectAsState()
     var showPassword by remember { mutableStateOf(false) }
+    var showSmbRootPicker by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     val type = account.type
@@ -187,17 +243,17 @@ fun AccountEditScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (account.id == 0L) "New account" else "Edit account") },
+                title = { Text(stringResource(if (account.id == 0L) R.string.new_account else R.string.edit_account)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
                 actions = {
                     TextButton(
                         onClick = { vm.save(onBack) },
                         enabled = account.name.isNotBlank()
-                    ) { Text("Save") }
+                    ) { Text(stringResource(R.string.save)) }
                 }
             )
         }
@@ -214,16 +270,16 @@ fun AccountEditScreen(
             OutlinedTextField(
                 value = account.name,
                 onValueChange = { v -> vm.update { it.copy(name = v) } },
-                label = { Text("Name") },
+                label = { Text(stringResource(R.string.name)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
             DropdownField(
-                label = "Type",
+                label = stringResource(R.string.type),
                 options = AccountType.entries,
                 selected = type,
-                optionLabel = { it.label },
+                optionLabel = { accountTypeLabel(it) },
                 onSelected = { t ->
                     vm.update { acc ->
                         acc.copy(
@@ -239,15 +295,10 @@ fun AccountEditScreen(
                 val isDropbox = type == AccountType.DROPBOX
                 OAuthSection(
                     instructions = if (isDropbox)
-                        "Create an app at dropbox.com/developers (Scoped access → App folder), add redirect " +
-                            "URI \"${DropboxAuth.REDIRECT}\", and under Permissions enable files.metadata.read, " +
-                            "files.content.read and files.content.write. Paste the App key, then Connect. " +
-                            "(If you change permissions later, reconnect — the token is scoped at sign-in.)"
+                        stringResource(R.string.create_dropbox_app, DropboxAuth.REDIRECT)
                     else
-                        "Register an app in the Azure portal (App registrations → any org + personal accounts), " +
-                            "add a Mobile/desktop redirect URI \"${OneDriveAuth.REDIRECT}\" and the Files.ReadWrite " +
-                            "delegated permission, then paste the Application (client) ID.",
-                    keyLabel = if (isDropbox) "Dropbox app key" else "Application (client) ID",
+                        stringResource(R.string.register_onedrive_app, OneDriveAuth.REDIRECT),
+                    keyLabel = stringResource(if (isDropbox) R.string.dropbox_app_key else R.string.application_client_id),
                     providerName = if (isDropbox) "Dropbox" else "OneDrive",
                     appKey = account.username,
                     connected = password.isNotBlank(),
@@ -274,10 +325,10 @@ fun AccountEditScreen(
                     label = {
                         Text(
                             when (type) {
-                                AccountType.WEBDAV -> "Server URL (https://host/path)"
-                                AccountType.SMB -> "Server (IP or hostname)"
-                                AccountType.S3 -> "Endpoint (e.g. s3.us-west-002.backblazeb2.com)"
-                                else -> "Host"
+                                AccountType.WEBDAV -> stringResource(R.string.server_url_hint)
+                                AccountType.SMB -> stringResource(R.string.server_ip_hostname)
+                                AccountType.S3 -> stringResource(R.string.endpoint_hint)
+                                else -> stringResource(R.string.host)
                             }
                         )
                     },
@@ -290,8 +341,8 @@ fun AccountEditScreen(
                         onValueChange = { v -> vm.update { it.copy(domain = v) } },
                         label = {
                             Text(
-                                if (type == AccountType.S3) "Region (e.g. us-east-1, us-west-002, auto)"
-                                else "Windows domain (blank for workgroup / local)"
+                                if (type == AccountType.S3) stringResource(R.string.region_hint)
+                                else stringResource(R.string.windows_domain_hint)
                             )
                         },
                         singleLine = true,
@@ -301,7 +352,7 @@ fun AccountEditScreen(
                 OutlinedTextField(
                     value = if (account.port == 0) "" else account.port.toString(),
                     onValueChange = { v -> vm.update { it.copy(port = v.filter(Char::isDigit).toIntOrNull() ?: 0) } },
-                    label = { Text("Port (blank = default ${account.defaultPort()})") },
+                    label = { Text(stringResource(R.string.port_default_hint, account.defaultPort())) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
@@ -309,7 +360,7 @@ fun AccountEditScreen(
                 OutlinedTextField(
                     value = account.username,
                     onValueChange = { v -> vm.update { it.copy(username = v) } },
-                    label = { Text(if (type == AccountType.S3) "Access key ID" else "Username") },
+                    label = { Text(stringResource(if (type == AccountType.S3) R.string.access_key_id else R.string.username)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -317,13 +368,12 @@ fun AccountEditScreen(
                     OutlinedTextField(
                         value = account.sshHostKeyFingerprint,
                         onValueChange = { v -> vm.update { it.copy(sshHostKeyFingerprint = v) } },
-                        label = { Text("SSH host key fingerprint (SHA256:…)") },
+                        label = { Text(stringResource(R.string.ssh_host_fingerprint)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        "Required. Get this fingerprint from the server administrator through a trusted channel. " +
-                            "Unknown or changed host keys are rejected.",
+                        stringResource(R.string.ssh_fingerprint_help),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -331,12 +381,12 @@ fun AccountEditScreen(
                 OutlinedTextField(
                     value = password,
                     onValueChange = { vm.setPassword(it) },
-                    label = { Text(if (type == AccountType.S3) "Secret access key" else "Password") },
+                    label = { Text(stringResource(if (type == AccountType.S3) R.string.secret_access_key else R.string.password)) },
                     singleLine = true,
                     visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
                         TextButton(onClick = { showPassword = !showPassword }) {
-                            Text(if (showPassword) "Hide" else "Show")
+                            Text(stringResource(if (showPassword) R.string.hide else R.string.show))
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -349,28 +399,45 @@ fun AccountEditScreen(
                 label = {
                     Text(
                         when (type) {
-                            AccountType.LOCAL -> "Base folder (absolute path)"
-                            AccountType.SMB -> "Path: blank or / lists all shares, or /Share/Folder"
-                            AccountType.S3 -> "Bucket name"
-                            AccountType.DROPBOX -> "Base folder in Dropbox (blank = app root)"
-                            AccountType.ONEDRIVE -> "Base folder in OneDrive (blank = root)"
-                            AccountType.GOOGLE_DRIVE -> "Base folder in Drive (blank = My Drive root)"
-                            else -> "Base path on server"
+                            AccountType.LOCAL -> stringResource(R.string.base_folder_absolute)
+                            AccountType.SMB -> stringResource(R.string.smb_path_hint)
+                            AccountType.S3 -> stringResource(R.string.bucket_name)
+                            AccountType.DROPBOX -> stringResource(R.string.dropbox_base_folder)
+                            AccountType.ONEDRIVE -> stringResource(R.string.onedrive_base_folder)
+                            AccountType.GOOGLE_DRIVE -> stringResource(R.string.drive_base_folder)
+                            else -> stringResource(R.string.base_path_server)
                         }
                     )
                 },
                 singleLine = true,
+                trailingIcon = if (type == AccountType.SMB) {
+                    {
+                        IconButton(onClick = {
+                            showSmbRootPicker = true
+                            vm.browseSmbRoot(account.basePath.trim('/'))
+                        }) {
+                            Icon(Icons.Filled.Folder, contentDescription = stringResource(R.string.browse))
+                        }
+                    }
+                } else null,
                 modifier = Modifier.fillMaxWidth()
             )
+            if (type == AccountType.SMB) {
+                Text(
+                    stringResource(R.string.smb_root_folder_help),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             if (type == AccountType.FTP || type == AccountType.FTPS) {
-                SwitchRow("Passive mode", account.passiveMode) { b -> vm.update { it.copy(passiveMode = b) } }
+                SwitchRow(stringResource(R.string.passive_mode), account.passiveMode) { b -> vm.update { it.copy(passiveMode = b) } }
             }
             if (type == AccountType.WEBDAV || type == AccountType.S3) {
-                SwitchRow("Use HTTPS", account.useTls) { b -> vm.update { it.copy(useTls = b) } }
+                SwitchRow(stringResource(R.string.use_https), account.useTls) { b -> vm.update { it.copy(useTls = b) } }
             }
             if (type == AccountType.FTPS || type == AccountType.WEBDAV || type == AccountType.S3) {
-                SwitchRow("Accept self-signed certificates", account.allowSelfSigned) { b ->
+                SwitchRow(stringResource(R.string.accept_self_signed), account.allowSelfSigned) { b ->
                     vm.update { it.copy(allowSelfSigned = b) }
                 }
             }
@@ -388,11 +455,11 @@ fun AccountEditScreen(
                             color = MaterialTheme.colorScheme.onPrimary
                         )
                     }
-                    Text("Test connection")
+                    Text(stringResource(R.string.test_connection))
                 }
                 when (val s = testState) {
                     is TestState.Success -> Text(
-                        "✓ Connection successful",
+                        stringResource(R.string.connection_successful),
                         color = MaterialTheme.colorScheme.tertiary
                     )
                     is TestState.Failure -> Text(
@@ -408,12 +475,125 @@ fun AccountEditScreen(
                     onClick = { vm.delete(onBack) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) { Text("Delete account") }
+                ) { Text(stringResource(R.string.delete_account)) }
             }
         }
     }
+
+    if (showSmbRootPicker) {
+        SmbRootPickerDialog(
+            state = smbRootBrowse,
+            onNavigate = { path -> vm.browseSmbRoot(path) },
+            onDismiss = { showSmbRootPicker = false },
+            onSelect = { path ->
+                vm.update { it.copy(basePath = "/$path") }
+                showSmbRootPicker = false
+            }
+        )
+    }
 }
 
+/** Lets the user choose a share or subfolder as the SMB account's base path. */
+@Composable
+private fun SmbRootPickerDialog(
+    state: SmbRootBrowseState,
+    onNavigate: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit
+) {
+    val path = when (state) {
+        is SmbRootBrowseState.Loading -> state.path
+        is SmbRootBrowseState.Loaded -> state.path
+        is SmbRootBrowseState.Failure -> state.path
+        SmbRootBrowseState.Idle -> ""
+    }
+    val folders = (state as? SmbRootBrowseState.Loaded)?.folders.orEmpty()
+    val loading = state is SmbRootBrowseState.Loading
+    val error = (state as? SmbRootBrowseState.Failure)?.message
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                stringResource(R.string.smb_select_root),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall
+            )
+        },
+        text = {
+            Column {
+                Text(if (path.isEmpty()) stringResource(R.string.smb_server_shares) else "/$path")
+                val pickerState = rememberLazyListState()
+                LazyColumn(Modifier.height(320.dp).verticalScrollbar(pickerState), state = pickerState) {
+                    if (path.isNotEmpty()) {
+                        item {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onNavigate(path.substringBeforeLast('/', "")) }
+                                    .padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.Folder, contentDescription = null)
+                                Text(stringResource(R.string.go_up), modifier = Modifier.padding(start = 8.dp))
+                            }
+                        }
+                    }
+                    items(folders, key = { it.relPath }) { folder ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { onNavigate(folder.relPath) }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.Folder, contentDescription = null)
+                            Text(folder.name, modifier = Modifier.padding(start = 8.dp))
+                        }
+                    }
+                    if (loading) {
+                        item {
+                            Row(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                horizontalArrangement = Arrangement.Center
+                            ) { CircularProgressIndicator() }
+                        }
+                    }
+                    error?.let { message ->
+                        item {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(message, color = MaterialTheme.colorScheme.error)
+                                TextButton(onClick = { onNavigate(path) }) {
+                                    Text(stringResource(R.string.try_again))
+                                }
+                            }
+                        }
+                    }
+                    if (!loading && error == null && folders.isEmpty()) {
+                        item {
+                            Text(
+                                stringResource(if (path.isEmpty()) R.string.no_shares_folders else R.string.no_subfolders),
+                                Modifier.padding(vertical = 12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSelect(path) },
+                enabled = path.isNotEmpty() && state is SmbRootBrowseState.Loaded
+            ) { Text(stringResource(R.string.select_this_folder)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        }
+    )
+}
+
+/** Renders the oauth section UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun OAuthSection(
     instructions: String,
@@ -440,20 +620,21 @@ private fun OAuthSection(
         onClick = onConnect,
         enabled = appKey.isNotBlank(),
         modifier = Modifier.fillMaxWidth()
-    ) { Text(if (connected) "Reconnect $providerName" else "Connect $providerName") }
+    ) { Text(stringResource(if (connected) R.string.reconnect_provider else R.string.connect_provider, providerName)) }
     Text(
-        if (connected) "✓ Connected" else "Not connected",
+        stringResource(if (connected) R.string.connected else R.string.not_connected),
         color = if (connected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodyMedium
     )
 }
 
+/** Provides the default account name result required by the account edit screen component. */
 private fun defaultAccountName(t: AccountType): String = when (t) {
     AccountType.LOCAL -> ""
-    AccountType.S3 -> "S3 cloud"
-    else -> t.label
+    else -> Graph.appContext.getString(accountTypeLabelRes(t))
 }
 
+/** Renders the google drive section UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun GoogleDriveSection(
     clientId: String,
@@ -464,24 +645,21 @@ private fun GoogleDriveSection(
     onConnect: () -> Unit
 ) {
     Text(
-        "In Google Cloud Console: enable the Google Drive API; on the OAuth consent screen add " +
-            "yourself as a Test user; then Credentials → Create OAuth client ID → Application type " +
-            "MUST be \"Desktop app\" (a Web app gives a 400 redirect_uri_mismatch — Desktop apps allow " +
-            "the local sign-in redirect). Paste the Client ID and Client secret, then connect.",
+        stringResource(R.string.google_drive_setup),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
     OutlinedTextField(
         value = clientId,
         onValueChange = onClientId,
-        label = { Text("Client ID") },
+        label = { Text(stringResource(R.string.client_id)) },
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )
     OutlinedTextField(
         value = clientSecret,
         onValueChange = onClientSecret,
-        label = { Text("Client secret") },
+        label = { Text(stringResource(R.string.client_secret)) },
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )
@@ -489,14 +667,15 @@ private fun GoogleDriveSection(
         onClick = onConnect,
         enabled = clientId.isNotBlank() && clientSecret.isNotBlank(),
         modifier = Modifier.fillMaxWidth()
-    ) { Text(if (connected) "Reconnect Google Drive" else "Connect Google Drive") }
+    ) { Text(stringResource(if (connected) R.string.reconnect_google_drive else R.string.connect_google_drive)) }
     Text(
-        if (connected) "✓ Connected" else "Not connected",
+        stringResource(if (connected) R.string.connected else R.string.not_connected),
         color = if (connected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodyMedium
     )
 }
 
+/** Renders the switch row UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     androidx.compose.foundation.layout.Row(

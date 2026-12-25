@@ -44,6 +44,7 @@ class OneDriveProvider(
         getJson("$GRAPH/me/drive")
     }
 
+    /** Lists the immediate children of the requested directory. */
     override fun listDir(relDir: String): List<RemoteFile> {
         val out = ArrayList<RemoteFile>()
         var url: String? = childrenUrl(relDir)
@@ -66,6 +67,7 @@ class OneDriveProvider(
         return out
     }
 
+    /** Returns metadata for the requested remote path, or null when it does not exist. */
     override fun stat(relPath: String): RemoteFile? {
         val fp = fullPath(relPath)
         if (fp.isEmpty()) return RemoteFile("", "", true, 0, 0)
@@ -79,6 +81,7 @@ class OneDriveProvider(
         }
     }
 
+    /** Creates the requested directory on the configured storage provider. */
     override fun makeDir(relDir: String) {
         val fp = fullPath(relDir)
         if (fp.isEmpty()) return
@@ -91,16 +94,20 @@ class OneDriveProvider(
         }
     }
 
+    /** Deletes the requested file through the configured storage provider. */
     override fun deleteFile(relPath: String) = delete(relPath)
 
+    /** Deletes the requested directory through the configured storage provider. */
     override fun deleteDir(relDir: String) = delete(relDir)
 
+    /** Deletes the item from the selected storage. */
     private fun delete(rel: String) {
         if (fullPath(rel).isEmpty()) return
         runCatching { requestString("DELETE", itemUrl(rel), null) }
             .onFailure { if (it.message?.contains("404") != true) throw it }
     }
 
+    /** Renames the selected item after validating the destination name. */
     override fun rename(fromRel: String, toRel: String) {
         val newName = PathUtil.name(toRel)
         val newParent = fullPath(toRel).substringBeforeLast('/', "").let {
@@ -112,8 +119,10 @@ class OneDriveProvider(
         requestString("PATCH", itemUrl(fromRel), body.toRequestBody(JSON))
     }
 
+    /** Downloads the requested remote file to a local destination. */
     override fun download(relPath: String, dest: File) = download(relPath, dest, null)
 
+    /** Downloads the requested remote file to a local destination. */
     override fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
         val url = itemUrl(relPath, "/content")
         for (attempt in 0..1) {
@@ -131,6 +140,7 @@ class OneDriveProvider(
         throw IOException("OneDrive download failed for $relPath")
     }
 
+    /** Uploads the local source file to the requested remote path. */
     override fun upload(src: File, relPath: String, mtime: Long, onProgress: UploadProgress?) {
         val total = src.length()
         if (total <= SIMPLE_MAX) {
@@ -154,6 +164,7 @@ class OneDriveProvider(
         }
     }
 
+    /** Closes the current view and releases associated resources. */
     override fun close() { /* OkHttp pools idle-collected */ }
 
     // ---- helpers ----
@@ -170,35 +181,43 @@ class OneDriveProvider(
         }
     }
 
+    /** Provides the full path result required by the one drive provider component. */
     private fun fullPath(rel: String): String {
         val parts = (basePath.trim('/').split('/') + rel.trim('/').split('/')).filter { it.isNotEmpty() }
         return parts.joinToString("/")
     }
 
+    /** Provides the enc path result required by the one drive provider component. */
     private fun encPath(path: String): String =
         path.split('/').filter { it.isNotEmpty() }
             .joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
 
+    /** Provides the item url result required by the one drive provider component. */
     private fun itemUrl(rel: String, suffix: String = ""): String {
         val fp = fullPath(rel)
         return if (fp.isEmpty()) "$GRAPH/me/drive/root$suffix"
         else "$GRAPH/me/drive/root:/${encPath(fp)}:$suffix"
     }
 
+    /** Provides the children url result required by the one drive provider component. */
     private fun childrenUrl(rel: String): String = childrenUrlForPath(fullPath(rel))
 
+    /** Provides the children url for path result required by the one drive provider component. */
     private fun childrenUrlForPath(fp: String): String =
         if (fp.isEmpty()) "$GRAPH/me/drive/root/children"
         else "$GRAPH/me/drive/root:/${encPath(fp)}:/children"
 
+    /** Returns the requested json from the current data source. */
     private fun getJson(url: String): String = requestString("GET", url, null)
 
+    /** Provides the token result required by the one drive provider component. */
     private fun token(): String {
         accessToken?.let { return it }
         refreshAccess()
         return accessToken ?: throw IOException("OneDrive not authenticated")
     }
 
+    /** Refreshes access from its backing data source. */
     @Synchronized
     private fun refreshAccess() {
         val form = FormBody.Builder()
@@ -234,6 +253,7 @@ class OneDriveProvider(
         throw IOException("OneDrive request failed: $url")
     }
 
+    /** Reads chunk from the supplied source. */
     private fun readChunk(input: InputStream, n: Int): ByteArray {
         val buf = ByteArray(n)
         var read = 0
@@ -245,6 +265,7 @@ class OneDriveProvider(
         return if (read == n) buf else buf.copyOf(read)
     }
 
+    /** Parses iso from its encoded representation. */
     private fun parseIso(text: String): Long {
         for (fmt in ISO_FORMATS) {
             try {

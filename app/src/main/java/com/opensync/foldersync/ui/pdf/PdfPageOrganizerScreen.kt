@@ -52,8 +52,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.opensync.foldersync.R
 import com.opensync.foldersync.pdf.PageOp
 import com.opensync.foldersync.pdf.PdfDoc
 import com.opensync.foldersync.pdf.PdfEditor
@@ -63,6 +65,7 @@ import java.io.File
 
 private data class PageItem(val sourceIndex: Int, val rotation: Int)
 
+/** Renders the pdf page organizer screen UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PdfPageOrganizerScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
@@ -77,14 +80,14 @@ fun PdfPageOrganizerScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
 
     DisposableEffect(path) {
         if (path == null) {
-            error = "No file to edit"
+            error = context.getString(R.string.pdf_no_file_edit)
         } else {
             try {
                 val opened = PdfDoc.open(File(path))
                 doc = opened
                 pages = (0 until opened.pageCount).map { PageItem(it, 0) }
             } catch (e: Exception) {
-                error = e.message ?: "Cannot open this PDF"
+                error = e.message ?: context.getString(R.string.pdf_cannot_open)
             }
         }
         onDispose { doc?.close() }
@@ -101,37 +104,38 @@ fun PdfPageOrganizerScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
                     context.contentResolver.openInputStream(uri)?.use { input ->
                         temp.outputStream().use { input.copyTo(it) }
                     }
-                    val dest = editedDest(File(path))
+                    val dest = editedDest(File(path), context.getString(R.string.pdf_edited_suffix))
                     PdfEditor.merge(listOf(File(path), temp), dest)
                     temp.delete()
                     busy = false
-                    Toast.makeText(context, "Merged → ${dest.name}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, context.getString(R.string.pdf_merged_as, dest.name), Toast.LENGTH_LONG).show()
                     onSaved(dest.absolutePath)
                 } catch (e: Exception) {
                     busy = false
-                    error = e.message ?: "Merge failed"
+                    error = e.message ?: context.getString(R.string.pdf_merge_failed)
                 }
             }
         }
     }
 
+    /** Persists the value for later use. */
     fun save() {
         val src = path ?: return
         if (pages.isEmpty()) {
-            Toast.makeText(context, "No pages left to save", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, R.string.pdf_no_pages_to_save, Toast.LENGTH_SHORT).show()
             return
         }
         scope.launch {
             busy = true
             try {
-                val dest = editedDest(File(src))
+                val dest = editedDest(File(src), context.getString(R.string.pdf_edited_suffix))
                 PdfEditor.savePages(File(src), pages.map { PageOp(it.sourceIndex, it.rotation) }, dest)
                 busy = false
-                Toast.makeText(context, "Saved → ${dest.name}", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, context.getString(R.string.pdf_saved_as, dest.name), Toast.LENGTH_LONG).show()
                 onSaved(dest.absolutePath)
             } catch (e: Exception) {
                 busy = false
-                error = e.message ?: "Save failed"
+                error = e.message ?: context.getString(R.string.pdf_save_failed)
             }
         }
     }
@@ -139,18 +143,18 @@ fun PdfPageOrganizerScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Organize pages") },
+                title = { Text(stringResource(R.string.pdf_organize_pages)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
                 actions = {
                     IconButton(onClick = { mergeLauncher.launch(arrayOf("application/pdf")) }) {
-                        Icon(Icons.Filled.MergeType, contentDescription = "Merge another PDF")
+                        Icon(Icons.Filled.MergeType, contentDescription = stringResource(R.string.pdf_merge_another))
                     }
                     IconButton(onClick = { save() }, enabled = !busy) {
-                        Icon(Icons.Filled.Check, contentDescription = "Save")
+                        Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.save))
                     }
                 }
             )
@@ -208,6 +212,7 @@ fun PdfPageOrganizerScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
     }
 }
 
+/** Renders the page row UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun PageRow(
     doc: PdfDoc,
@@ -241,7 +246,7 @@ private fun PageRow(
                 }
             }
             Text(
-                "Page ${position + 1} of $total",
+                stringResource(R.string.pdf_page_position, position + 1, total),
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -249,29 +254,31 @@ private fun PageRow(
             )
             Column {
                 IconButton(onClick = onUp, enabled = position > 0) {
-                    Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Move up")
+                    Icon(Icons.Filled.KeyboardArrowUp, contentDescription = stringResource(R.string.pdf_move_up))
                 }
                 IconButton(onClick = onDown, enabled = position < total - 1) {
-                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Move down")
+                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = stringResource(R.string.pdf_move_down))
                 }
             }
             IconButton(onClick = onRotate) {
-                Icon(Icons.Filled.RotateRight, contentDescription = "Rotate")
+                Icon(Icons.Filled.RotateRight, contentDescription = stringResource(R.string.pdf_rotate))
             }
             IconButton(onClick = onDelete) {
-                Icon(Icons.Filled.Delete, contentDescription = "Delete page")
+                Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.pdf_delete_page))
             }
         }
     }
 }
 
+/** Provides the swap result required by the pdf page organizer screen component. */
 private fun <T> List<T>.swap(a: Int, b: Int): List<T> {
     val copy = toMutableList()
     val tmp = copy[a]; copy[a] = copy[b]; copy[b] = tmp
     return copy
 }
 
-private fun editedDest(src: File): File {
+/** Provides the edited dest result required by the pdf page organizer screen component. */
+private fun editedDest(src: File, suffix: String): File {
     val base = src.nameWithoutExtension
-    return File(src.parentFile, "$base (edited).pdf")
+    return File(src.parentFile, "$base ($suffix).pdf")
 }

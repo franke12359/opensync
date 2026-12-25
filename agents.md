@@ -8,6 +8,9 @@ Diese Regeln gelten für Änderungen in diesem Repository und ergänzen die vorh
   mit Jetpack Compose. Die technische Übersicht steht in [ARCHITECTURE.md](ARCHITECTURE.md).
 - Passe Stil, Benennung, Imports und Compose-/Coroutines-Muster an den umgebenden Code an. Kotlin
   verwendet den offiziellen Kotlin-Code-Stil.
+- Dokumentiere Routinen mit kurzen KDoc-Kommentaren, die Zweck, relevante Nebenwirkungen und
+  wichtige Randbedingungen erklären. Halte vorhandene Kommentare bei Verhaltensänderungen aktuell;
+  wiederhole nicht lediglich den Funktionsnamen oder die Implementierung.
 - Halte Änderungen auf die betroffenen Dateien und Funktionen beschränkt. Keine pauschalen
   Umbenennungen oder unabhängigen Refactorings.
 - UI-Zustand und Navigation gehören in die bestehenden `ui/`-Screens/ViewModels und

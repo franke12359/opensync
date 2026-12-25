@@ -32,6 +32,7 @@ object GoogleDriveAuth {
     val refreshToken = MutableStateFlow<String?>(null)
     val error = MutableStateFlow<String?>(null)
 
+    /** Starts login using the current configuration. */
     fun startLogin(context: Context, clientId: String, clientSecret: String) {
         refreshToken.value = null
         error.value = null
@@ -98,8 +99,10 @@ object GoogleDriveAuth {
         }.apply { isDaemon = true }.start()
     }
 
+    /** Provides the fail result required by the google drive auth component. */
     fun fail(message: String) { error.value = message }
 
+    /** Provides the exchange result required by the google drive auth component. */
     private fun exchange(
         clientId: String, clientSecret: String, code: String, redirect: String, verifier: String
     ): String? {
@@ -135,6 +138,7 @@ object GoogleDriveAuth {
         throw lastError ?: java.io.IOException("Google token exchange failed")
     }
 
+    /** Reads request from the supplied source. */
     private fun readRequest(socket: Socket): Map<String, String> {
         val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
         val line = reader.readLine() ?: return emptyMap()
@@ -150,6 +154,7 @@ object GoogleDriveAuth {
         }.toMap()
     }
 
+    /** Provides the write response result required by the google drive auth component. */
     private fun writeResponse(socket: Socket) {
         val html = "<html><body style='font-family:sans-serif;text-align:center;padding:48px'>" +
             "<h3>OpenSync</h3><p>Google sign-in complete — you can close this tab and return to the app.</p></body></html>"
@@ -163,16 +168,20 @@ object GoogleDriveAuth {
         }
     }
 
+    /** Provides the enc result required by the google drive auth component. */
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
+    /** Provides the random verifier result required by the google drive auth component. */
     private fun randomVerifier(): String {
         val chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
         val sr = SecureRandom()
         return buildString { repeat(64) { append(chars[sr.nextInt(chars.length)]) } }
     }
 
+    /** Provides the sha256 result required by the google drive auth component. */
     private fun sha256(data: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(data)
 
+    /** Provides the base64 url result required by the google drive auth component. */
     private fun base64Url(data: ByteArray): String =
         Base64.encodeToString(data, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
 }

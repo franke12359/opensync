@@ -24,15 +24,19 @@ data class SyncStateEntry(
 
 @Dao
 interface SyncStateDao {
+    /** Returns for pair from the current data source. */
     @Query("SELECT * FROM sync_state WHERE pairId = :pairId")
     suspend fun getForPair(pairId: Long): List<SyncStateEntry>
 
+    /** Adds all to the data store. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(entries: List<SyncStateEntry>)
 
+    /** Deletes for pair from the selected storage. */
     @Query("DELETE FROM sync_state WHERE pairId = :pairId")
     suspend fun deleteForPair(pairId: Long)
 
+    /** Provides the replace for pair result required by the sync state component. */
     @Transaction
     suspend fun replaceForPair(pairId: Long, entries: List<SyncStateEntry>) {
         deleteForPair(pairId)

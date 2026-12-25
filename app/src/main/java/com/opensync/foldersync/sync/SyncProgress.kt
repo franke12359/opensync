@@ -14,7 +14,9 @@ data class ActiveSync(
     val filePercent: Int? = null
 ) {
     val indeterminate: Boolean get() = total <= 0
-    val fraction: Float get() = if (total <= 0) 0f else (done.toFloat() / total).coerceIn(0f, 1f)
+    val fraction: Float get() = if (total <= 0) 0f else {
+        ((done + (filePercent ?: 0) / 100f) / total).coerceIn(0f, 1f)
+    }
 }
 
 /**
@@ -25,10 +27,12 @@ object SyncProgressBus {
     private val _active = MutableStateFlow<Map<Long, ActiveSync>>(emptyMap())
     val active: StateFlow<Map<Long, ActiveSync>> = _active.asStateFlow()
 
+    /** Updates the value and publishes the resulting state. */
     fun update(state: ActiveSync) {
         _active.value = _active.value + (state.pairId to state)
     }
 
+    /** Clears the value from the current state. */
     fun clear(pairId: Long) {
         _active.value = _active.value - pairId
     }

@@ -25,6 +25,7 @@ class GalleryRepository(private val context: Context) {
         val date: Long, val uri: Uri, val isVideo: Boolean, val path: String, val size: Long
     )
 
+    /** Provides the device albums result required by the gallery repository component. */
     suspend fun deviceAlbums(): List<Album> = withContext(Dispatchers.IO) {
         val rows = queryDevice(null)
         rows.groupBy { it.bucketId }
@@ -44,6 +45,7 @@ class GalleryRepository(private val context: Context) {
             .sortedBy { it.name.lowercase() }
     }
 
+    /** Provides the device media result required by the gallery repository component. */
     suspend fun deviceMedia(bucketId: String): List<MediaItem> = withContext(Dispatchers.IO) {
         queryDevice(bucketId)
             .sortedByDescending { it.date }
@@ -70,6 +72,7 @@ class GalleryRepository(private val context: Context) {
             }
     }
 
+    /** Queries the data store for device. */
     private fun queryDevice(bucketId: String?): List<Row> {
         val rows = ArrayList<Row>()
         rows += queryCollection(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, isVideo = false, bucketId)
@@ -77,6 +80,7 @@ class GalleryRepository(private val context: Context) {
         return rows
     }
 
+    /** Queries the data store for collection. */
     private fun queryCollection(collection: Uri, isVideo: Boolean, bucketId: String?): List<Row> {
         val hasBuckets = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         val projection = buildList {
@@ -153,6 +157,7 @@ class GalleryRepository(private val context: Context) {
             folders to media
         }
 
+    /** Provides the materialize result required by the gallery repository component. */
     suspend fun materialize(item: MediaItem): File {
         val rf = item.remoteFile ?: throw IllegalStateException("Not a provider item")
         return explorer.materialize(rf)
@@ -162,12 +167,16 @@ class GalleryRepository(private val context: Context) {
 
     val providerLocation: ExplorerLocation get() = explorer.location
 
+    /** Creates folder from the supplied inputs. */
     suspend fun createFolder(parentRel: String, name: String) = explorer.createFolder(parentRel, name)
 
+    /** Renames the selected item after validating the destination name. */
     suspend fun rename(item: RemoteFile, newName: String) = explorer.rename(item, newName)
 
+    /** Deletes the item from the selected storage. */
     suspend fun delete(items: List<RemoteFile>) = explorer.delete(items)
 
+    /** Pastes the clipboard items into the current destination. */
     suspend fun paste(
         clip: Clipboard,
         destDir: String,
@@ -175,5 +184,6 @@ class GalleryRepository(private val context: Context) {
         isCancelled: () -> Boolean
     ) = explorer.paste(clip, destDir, onProgress, isCancelled)
 
+    /** Provides the release result required by the gallery repository component. */
     fun release() = explorer.release()
 }

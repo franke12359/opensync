@@ -14,6 +14,7 @@ internal sealed interface Decoration {
     val x: Float // centre, 0..1 of frame width
     val y: Float // centre, 0..1 of frame height
     val scale: Float // size as a fraction of the frame's shorter side
+    /** Produces moved for the video edit workflow. */
     fun moved(x: Float, y: Float, scale: Float): Decoration
 }
 
@@ -28,6 +29,7 @@ internal data class TextDecoration(
     override val y: Float = 0.5f,
     override val scale: Float = 0.08f
 ) : Decoration {
+    /** Produces moved for the video edit workflow. */
     override fun moved(x: Float, y: Float, scale: Float) = copy(x = x, y = y, scale = scale)
 }
 
@@ -38,6 +40,7 @@ internal data class StickerDecoration(
     override val y: Float = 0.5f,
     override val scale: Float = 0.18f
 ) : Decoration {
+    /** Produces moved for the video edit workflow. */
     override fun moved(x: Float, y: Float, scale: Float) = copy(x = x, y = y, scale = scale)
 }
 
@@ -73,6 +76,7 @@ internal data class VideoEdits(
 
 internal val SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f)
 
+/** Provides the speed label result required by the video edit model component. */
 internal fun speedLabel(s: Float): String = when (s) {
     0.25f -> "¼×"
     0.5f -> "½×"
@@ -123,10 +127,12 @@ internal fun outputSize(edited: Pair<Int, Int>, res: ResolutionOption): Pair<Int
     val (w, h) = edited
     val short = minOf(w, h)
     val k = res.shortSide?.let { minOf(1f, it.toFloat() / short) } ?: 1f
+    /** Produces even for the video edit workflow. */
     fun even(v: Float) = ((v / 2f).roundToInt() * 2).coerceAtLeast(2)
     return even(w * k) to even(h * k)
 }
 
+/** Formats time for display or transport. */
 internal fun formatTime(ms: Long): String {
     val tenths = ms.coerceAtLeast(0L) / 100
     val s = tenths / 10

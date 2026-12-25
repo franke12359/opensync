@@ -47,6 +47,7 @@ object VaultManager {
     @Volatile private var backgroundedAt = 0L
 
     val isUnlocked: Boolean get() = masterKey != null
+    /** Produces exists for the vault workflow. */
     fun exists(): Boolean = metaFile.exists()
 
     /** Create a brand-new vault protected by [password]; leaves it unlocked. */
@@ -82,12 +83,14 @@ object VaultManager {
         }
     }
 
+    /** Provides the lock result required by the vault manager component. */
     fun lock() {
         masterKey = null
         backgroundedAt = 0L
         runCatching { openCacheDir.deleteRecursively() }
     }
 
+    /** Provides the mark backgrounded result required by the vault manager component. */
     fun markBackgrounded() { if (isUnlocked) backgroundedAt = System.currentTimeMillis() }
 
     /** Auto-lock if the app has been in the background longer than [AUTO_LOCK_MS]. */
@@ -111,6 +114,7 @@ object VaultManager {
             .map { it.substringAfterLast('/') }
             .sortedBy { it.lowercase() }
 
+    /** Creates folder from the supplied inputs. */
     fun createFolder(parentDir: String, name: String) {
         val clean = name.trim().replace('/', '_')
         if (clean.isBlank()) return
@@ -195,6 +199,7 @@ object VaultManager {
         return out
     }
 
+    /** Deletes entry from the selected storage. */
     fun deleteEntry(entry: VaultEntry) {
         masterKey ?: return
         File(blobsDir, entry.id).delete()
@@ -236,6 +241,7 @@ object VaultManager {
         return entries to folders
     }
 
+    /** Provides the write index result required by the vault manager component. */
     private fun writeIndex(entries: List<VaultEntry>, folders: Set<String>) {
         val key = masterKey ?: error("Vault is locked")
         val arr = JSONArray()
@@ -253,6 +259,7 @@ object VaultManager {
         indexFile.writeBytes(encryptBytes(key, obj.toString().toByteArray()))
     }
 
+    /** Parses entry from its encoded representation. */
     private fun parseEntry(o: JSONObject) = VaultEntry(
         id = o.getString("id"),
         name = o.getString("name"),
@@ -271,18 +278,21 @@ object VaultManager {
         return out
     }
 
+    /** Encrypts bytes before it is persisted. */
     private fun encryptBytes(key: SecretKey, data: ByteArray): ByteArray {
         val bos = ByteArrayOutputStream()
         VaultCrypto.encryptStream(key, data.inputStream(), bos)
         return bos.toByteArray()
     }
 
+    /** Decrypts bytes before it is consumed. */
     private fun decryptBytes(key: SecretKey, data: ByteArray): ByteArray {
         val bos = ByteArrayOutputStream()
         VaultCrypto.decryptStream(key, data.inputStream(), bos)
         return bos.toByteArray()
     }
 
+    /** Queries the data store for name. */
     private fun queryName(uri: Uri): String {
         if (uri.scheme == "content") {
             runCatching {
@@ -297,6 +307,7 @@ object VaultManager {
         return uri.lastPathSegment?.substringAfterLast('/') ?: "file"
     }
 
+    /** Provides the guess mime result required by the vault manager component. */
     private fun guessMime(name: String): String =
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
             ?: "application/octet-stream"

@@ -156,6 +156,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.style.TextOverflow
@@ -180,8 +181,10 @@ import com.opensync.foldersync.gallery.MediaItem
 import com.opensync.foldersync.provider.RemoteFile
 import com.opensync.foldersync.share.ShareUtil
 import com.opensync.foldersync.ui.PermissionUtil
+import com.opensync.foldersync.R
 import java.io.File
 
+/** Renders the gallery screen UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GalleryScreen(
@@ -218,6 +221,7 @@ fun GalleryScreen(
         if (r.resultCode == Activity.RESULT_OK) vm.refreshAfterEdit()
     }
 
+    /** Provides the launch editor result required by the gallery screen component. */
     fun launchEditor(item: MediaItem) {
         editScope.launch {
             val f = withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { vm.materialize(item) }.getOrNull() }
@@ -228,8 +232,10 @@ fun GalleryScreen(
                 vm.cloudOriginFor(item, f)?.putInto(intent)
                 editorLauncher.launch(intent)
             } else {
-                val what = if (item.isVideo) "video" else "photo"
-                android.widget.Toast.makeText(context, "Couldn't open this $what", android.widget.Toast.LENGTH_SHORT).show()
+                val what = context.getString(if (item.isVideo) R.string.gallery_video else R.string.gallery_photo)
+                android.widget.Toast.makeText(
+                    context, context.getString(R.string.gallery_open_media_failed, what), android.widget.Toast.LENGTH_SHORT
+                ).show()
             }
         }
     }
@@ -262,15 +268,28 @@ fun GalleryScreen(
                     navigationIcon = {
                         if (state.canBack) {
                             IconButton(onClick = { vm.back() }) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                             }
                         } else {
-                            IconButton(onClick = openDrawer) { Icon(Icons.Filled.Menu, contentDescription = "Menu") }
+                            IconButton(
+                                onClick = openDrawer,
+                                modifier = Modifier.size(56.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.Menu,
+                                    contentDescription = stringResource(R.string.menu),
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
                         }
                     },
                     title = {
                         GallerySourceSelector(
-                            label = if (state.inAlbum) state.title else state.sourceLabel,
+                            label = when {
+                                state.inAlbum -> state.title
+                                state.source is GallerySource.Device -> stringResource(R.string.gallery_device)
+                                else -> state.sourceLabel
+                            },
                             accounts = accounts,
                             onPick = vm::setSource
                         )
@@ -279,7 +298,7 @@ fun GalleryScreen(
                         if (state.source is GallerySource.Device && !state.inAlbum) {
                             Box {
                                 IconButton(onClick = { sortMenuOpen = true }) {
-                                    Icon(Icons.Filled.Sort, contentDescription = "Sort albums")
+                                    Icon(Icons.Filled.Sort, contentDescription = stringResource(R.string.gallery_sort_albums))
                                 }
                                 DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
                                     AlbumSort.entries.forEach { option ->
@@ -287,7 +306,14 @@ fun GalleryScreen(
                                             if (state.albumAscending) " ↑" else " ↓"
                                         } else ""
                                         DropdownMenuItem(
-                                            text = { Text(option.label + marker) },
+                                            text = {
+                                                val labelRes = when (option) {
+                                                    AlbumSort.NAME -> R.string.sort_name
+                                                    AlbumSort.COUNT -> R.string.gallery_album_sort_count
+                                                    AlbumSort.DATE -> R.string.gallery_album_sort_recent
+                                                }
+                                                Text(stringResource(labelRes) + marker)
+                                            },
                                             onClick = { vm.setAlbumSort(option); sortMenuOpen = false }
                                         )
                                     }
@@ -301,7 +327,7 @@ fun GalleryScreen(
         floatingActionButton = {
             if (state.browsingFiles && !state.inSelectionMode && state.viewerIndex == null) {
                 FloatingActionButton(onClick = { showNewFolder = true }) {
-                    Icon(Icons.Filled.CreateNewFolder, contentDescription = "New folder")
+                    Icon(Icons.Filled.CreateNewFolder, contentDescription = stringResource(R.string.new_folder_accessibility))
                 }
             }
         }
@@ -321,8 +347,8 @@ fun GalleryScreen(
 
             if (state.hasClipboard && state.browsingFiles) {
                 GalleryActionBar(
-                    text = "Clipboard ready",
-                    confirmLabel = "Paste here",
+                    text = stringResource(R.string.clipboard_ready),
+                    confirmLabel = stringResource(R.string.paste_here),
                     onConfirm = vm::paste,
                     onCancel = vm::clearClipboard
                 )
@@ -382,35 +408,45 @@ fun GalleryScreen(
     }
 
     if (showNewFolder) {
-        GalleryTextDialog("New folder", "", "Create", onDismiss = { showNewFolder = false }) { name ->
+        GalleryTextDialog(
+            stringResource(R.string.new_folder), "", stringResource(R.string.create),
+            onDismiss = { showNewFolder = false }
+        ) { name ->
             vm.newFolder(name); showNewFolder = false
         }
     }
     renameTarget?.let { target ->
-        GalleryTextDialog("Rename", target.name, "Rename", onDismiss = { renameTarget = null }) { name ->
+        GalleryTextDialog(
+            stringResource(R.string.rename), target.name, stringResource(R.string.rename),
+            onDismiss = { renameTarget = null }
+        ) { name ->
             vm.renameItem(target, name); renameTarget = null
         }
     }
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Delete ${state.selection.size} item(s)?") },
-            text = { Text("This cannot be undone.") },
+            title = { Text(stringResource(R.string.delete_items_confirm, state.selection.size)) },
+            text = { Text(stringResource(R.string.cannot_undo)) },
             confirmButton = {
-                TextButton(onClick = { showDeleteConfirm = false; vm.deleteSelected() }) { Text("Delete") }
+                TextButton(onClick = { showDeleteConfirm = false; vm.deleteSelected() }) {
+                    Text(stringResource(R.string.delete))
+                }
             },
-            dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text(stringResource(R.string.cancel)) } }
         )
     }
     if (showVaultConfirm) {
         AlertDialog(
             onDismissRequest = { showVaultConfirm = false },
-            title = { Text("Move to vault?") },
-            text = { Text("${state.selection.size} item(s) will be encrypted into the vault and removed from here. (Folders are skipped.)") },
+            title = { Text(stringResource(R.string.move_to_vault_confirm)) },
+            text = { Text(stringResource(R.string.vault_move_confirmation, state.selection.size)) },
             confirmButton = {
-                TextButton(onClick = { showVaultConfirm = false; vm.moveSelectedToVault() }) { Text("Move") }
+                TextButton(onClick = { showVaultConfirm = false; vm.moveSelectedToVault() }) {
+                    Text(stringResource(R.string.move))
+                }
             },
-            dismissButton = { TextButton(onClick = { showVaultConfirm = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showVaultConfirm = false }) { Text(stringResource(R.string.cancel)) } }
         )
     }
     detailsTarget?.let { target ->
@@ -447,27 +483,42 @@ fun GalleryScreen(
     viewerDeleteItem?.let { item ->
         AlertDialog(
             onDismissRequest = { viewerDeleteItem = null },
-            title = { Text("Delete this ${if (item.isVideo) "video" else "photo"}?") },
-            text = { Text("This cannot be undone.") },
-            confirmButton = {
-                TextButton(onClick = { vm.deleteViewerItem(item); viewerDeleteItem = null }) { Text("Delete") }
+            title = {
+                Text(stringResource(
+                    R.string.gallery_delete_media_confirm,
+                    stringResource(if (item.isVideo) R.string.gallery_video else R.string.gallery_photo)
+                ))
             },
-            dismissButton = { TextButton(onClick = { viewerDeleteItem = null }) { Text("Cancel") } }
+            text = { Text(stringResource(R.string.cannot_undo)) },
+            confirmButton = {
+                TextButton(onClick = { vm.deleteViewerItem(item); viewerDeleteItem = null }) {
+                    Text(stringResource(R.string.delete))
+                }
+            },
+            dismissButton = { TextButton(onClick = { viewerDeleteItem = null }) { Text(stringResource(R.string.cancel)) } }
         )
     }
     viewerVaultItem?.let { item ->
         AlertDialog(
             onDismissRequest = { viewerVaultItem = null },
-            title = { Text("Move to vault?") },
-            text = { Text("This ${if (item.isVideo) "video" else "photo"} will be encrypted into the vault and removed from here.") },
-            confirmButton = {
-                TextButton(onClick = { vm.vaultViewerItem(item); viewerVaultItem = null }) { Text("Move") }
+            title = { Text(stringResource(R.string.move_to_vault_confirm)) },
+            text = {
+                Text(stringResource(
+                    R.string.gallery_move_media_description,
+                    stringResource(if (item.isVideo) R.string.gallery_video else R.string.gallery_photo)
+                ))
             },
-            dismissButton = { TextButton(onClick = { viewerVaultItem = null }) { Text("Cancel") } }
+            confirmButton = {
+                TextButton(onClick = { vm.vaultViewerItem(item); viewerVaultItem = null }) {
+                    Text(stringResource(R.string.move))
+                }
+            },
+            dismissButton = { TextButton(onClick = { viewerVaultItem = null }) { Text(stringResource(R.string.cancel)) } }
         )
     }
 }
 
+/** Renders the gallery selection bar UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GallerySelectionBar(
@@ -486,38 +537,41 @@ private fun GallerySelectionBar(
 ) {
     TopAppBar(
         navigationIcon = {
-            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "Cancel") }
+            IconButton(onClick = onClose) {
+                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cancel))
+            }
         },
-        title = { Text("$count selected") },
+        title = { Text(stringResource(R.string.selected_count, count)) },
         actions = {
             // Primary actions as icons; overflow the rest so nothing gets clipped off-screen.
-            IconButton(onClick = onShare) { Icon(Icons.Filled.Share, contentDescription = "Share") }
-            IconButton(onClick = onCopy) { Icon(Icons.Filled.ContentCopy, contentDescription = "Copy") }
-            IconButton(onClick = onCut) { Icon(Icons.Filled.ContentCut, contentDescription = "Cut") }
-            IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = "Delete") }
+            IconButton(onClick = onShare) { Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.share)) }
+            IconButton(onClick = onCopy) { Icon(Icons.Filled.ContentCopy, contentDescription = stringResource(R.string.copy)) }
+            IconButton(onClick = onCut) { Icon(Icons.Filled.ContentCut, contentDescription = stringResource(R.string.cut)) }
+            IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.delete)) }
             Box {
                 var overflow by remember { mutableStateOf(false) }
                 IconButton(onClick = { overflow = true }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "More")
+                    Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more))
                 }
                 DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                     DropdownMenuItem(
-                        text = { Text("Move to vault") },
+                        text = { Text(stringResource(R.string.move_to_vault)) },
                         leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
                         onClick = { overflow = false; onMoveToVault() }
                     )
                     if (canRename) {
-                        DropdownMenuItem(text = { Text("Edit") }, onClick = { overflow = false; onEdit() })
-                        DropdownMenuItem(text = { Text("Details") }, onClick = { overflow = false; onDetails() })
-                        DropdownMenuItem(text = { Text("Rename") }, onClick = { overflow = false; onRename() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.edit)) }, onClick = { overflow = false; onEdit() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.details)) }, onClick = { overflow = false; onDetails() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.rename)) }, onClick = { overflow = false; onRename() })
                     }
-                    DropdownMenuItem(text = { Text("Select all") }, onClick = { overflow = false; onSelectAll() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.select_all)) }, onClick = { overflow = false; onSelectAll() })
                 }
             }
         }
     )
 }
 
+/** Renders the gallery action bar UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun GalleryActionBar(text: String, confirmLabel: String, onConfirm: () -> Unit, onCancel: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -527,12 +581,13 @@ private fun GalleryActionBar(text: String, confirmLabel: String, onConfirm: () -
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(text, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSecondaryContainer)
-            OutlinedButton(onClick = onCancel) { Text("Cancel") }
+            OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
             TextButton(onClick = onConfirm) { Text(confirmLabel) }
         }
     }
 }
 
+/** Renders the gallery text dialog UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun GalleryTextDialog(
     title: String,
@@ -554,10 +609,11 @@ private fun GalleryTextDialog(
                 Text(confirmLabel)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
 }
 
+/** Renders the gallery source selector UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun GallerySourceSelector(
     label: String,
@@ -566,22 +622,28 @@ private fun GallerySourceSelector(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
+        val deviceLabel = stringResource(R.string.gallery_device)
+        val internalStorageLabel = stringResource(R.string.internal_storage)
         Row(
             modifier = Modifier.clickable { expanded = true },
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
-            Icon(Icons.Filled.ArrowDropDown, contentDescription = "Change source")
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = stringResource(R.string.gallery_change_source))
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
-                text = { Text("Device") },
-                onClick = { onPick(GallerySource.Device, "Device"); expanded = false }
+                text = { Text(deviceLabel) },
+                onClick = { onPick(GallerySource.Device, deviceLabel); expanded = false }
             )
             DropdownMenuItem(
-                text = { Text("Internal storage (folders)") },
+                text = { Text(stringResource(R.string.gallery_internal_storage_folders)) },
                 onClick = {
-                    onPick(GallerySource.Provider(ExplorerLocation.LocalRoot), "Internal storage"); expanded = false
+                    onPick(
+                        GallerySource.Provider(ExplorerLocation.LocalRoot),
+                        internalStorageLabel
+                    )
+                    expanded = false
                 }
             )
             accounts.forEach { acc ->
@@ -596,18 +658,20 @@ private fun GallerySourceSelector(
     }
 }
 
+/** Renders the media permission prompt UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun MediaPermissionPrompt(onGrant: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Allow access to your photos and videos to show the gallery.")
-        Button(onClick = onGrant) { Text("Allow access") }
+        Text(stringResource(R.string.gallery_allow_media_prompt))
+        Button(onClick = onGrant) { Text(stringResource(R.string.gallery_allow_access)) }
     }
 }
 
+/** Renders the album grid UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun AlbumGrid(albums: List<Album>, bottomInset: Dp, onOpen: (Album) -> Unit) {
     if (albums.isEmpty()) {
-        EmptyBox("No albums")
+        EmptyBox(stringResource(R.string.gallery_no_albums))
         return
     }
     val gridState = rememberLazyGridState()
@@ -629,6 +693,7 @@ private fun AlbumGrid(albums: List<Album>, bottomInset: Dp, onOpen: (Album) -> U
     }
 }
 
+/** Renders the media grid UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MediaGrid(
@@ -644,7 +709,7 @@ private fun MediaGrid(
     onToggleMedia: (MediaItem) -> Unit
 ) {
     if (folders.isEmpty() && media.isEmpty()) {
-        EmptyBox("No photos or videos here")
+        EmptyBox(stringResource(R.string.gallery_no_media))
         return
     }
     val gridState = rememberLazyGridState()
@@ -694,6 +759,7 @@ private fun MediaGrid(
     }
 }
 
+/** Renders the selection check UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun BoxScope.SelectionCheck() {
     Icon(
@@ -704,6 +770,7 @@ private fun BoxScope.SelectionCheck() {
     )
 }
 
+/** Renders the thumb box UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun ThumbBox(model: Any?, isVideo: Boolean) {
     val context = LocalContext.current
@@ -733,6 +800,7 @@ private fun ThumbBox(model: Any?, isVideo: Boolean) {
     }
 }
 
+/** Renders the empty box UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun EmptyBox(text: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -748,6 +816,7 @@ private fun centeredStripIndex(state: LazyListState): Int {
     return info.visibleItemsInfo.minByOrNull { abs((it.offset + it.size / 2) - center) }!!.index
 }
 
+/** Renders the media viewer UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun MediaViewer(
     items: List<MediaItem>,
@@ -792,6 +861,7 @@ private fun MediaViewer(
         captureShown = false
         if (capturing) { delay(300); captureShown = true }
     }
+    /** Produces capture for the gallery workflow. */
     fun capture(item: MediaItem, request: Capture) {
         if (capturing) return
         capturing = true
@@ -821,10 +891,19 @@ private fun MediaViewer(
             result.onSuccess { saved ->
                 onCaptured()
                 if (saved.uploadError != null) captureFailure = saved
-                else android.widget.Toast.makeText(context, saved.message("Picture", captureCloud), android.widget.Toast.LENGTH_SHORT).show()
+                else android.widget.Toast.makeText(
+                    context,
+                    saved.message(context.getString(R.string.media_picture), captureCloud) { id, args ->
+                        context.getString(id, *args.toTypedArray())
+                    },
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
             }.onFailure {
-                val why = if (it is OutOfMemoryError) "not enough memory" else it.message ?: it.javaClass.simpleName
-                android.widget.Toast.makeText(context, "Couldn't save the picture: $why", android.widget.Toast.LENGTH_LONG).show()
+                val why = if (it is OutOfMemoryError) context.getString(R.string.gallery_not_enough_memory)
+                else it.message ?: it.javaClass.simpleName
+                android.widget.Toast.makeText(
+                    context, context.getString(R.string.gallery_capture_save_error, why), android.widget.Toast.LENGTH_LONG
+                ).show()
             }
         }
     }
@@ -896,15 +975,25 @@ private fun MediaViewer(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onClose) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close", tint = Color.White)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.close), tint = Color.White)
                     }
                     Spacer(Modifier.weight(1f))
                     current?.let { c ->
-                        IconButton(onClick = { onShare(c) }) { Icon(Icons.Filled.Share, "Share", tint = Color.White) }
-                        IconButton(onClick = { onEdit(c) }) { Icon(Icons.Filled.Edit, "Edit", tint = Color.White) }
-                        IconButton(onClick = { onShowDetails(c) }) { Icon(Icons.Filled.Info, "Details", tint = Color.White) }
-                        IconButton(onClick = { onVault(c) }) { Icon(Icons.Filled.Lock, "Move to vault", tint = Color.White) }
-                        IconButton(onClick = { onDelete(c) }) { Icon(Icons.Filled.Delete, "Delete", tint = Color.White) }
+                        IconButton(onClick = { onShare(c) }) {
+                            Icon(Icons.Filled.Share, stringResource(R.string.share), tint = Color.White)
+                        }
+                        IconButton(onClick = { onEdit(c) }) {
+                            Icon(Icons.Filled.Edit, stringResource(R.string.edit), tint = Color.White)
+                        }
+                        IconButton(onClick = { onShowDetails(c) }) {
+                            Icon(Icons.Filled.Info, stringResource(R.string.details), tint = Color.White)
+                        }
+                        IconButton(onClick = { onVault(c) }) {
+                            Icon(Icons.Filled.Lock, stringResource(R.string.move_to_vault), tint = Color.White)
+                        }
+                        IconButton(onClick = { onDelete(c) }) {
+                            Icon(Icons.Filled.Delete, stringResource(R.string.delete), tint = Color.White)
+                        }
                     }
                 }
             }
@@ -985,7 +1074,7 @@ private fun MediaViewer(
                 ) {
                     if (captureShown) {
                         if (captureUploading) UploadProgressBar(captureCloud, captureUpload)
-                        else SaveProgress("Saving picture…", fraction = null)
+                        else SaveProgress(stringResource(R.string.gallery_saving_picture), fraction = null)
                     }
                 }
             }
@@ -1041,6 +1130,7 @@ private fun BoxScope.CaptureButton(
     }
 }
 
+/** Renders the media page UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun MediaPage(
     item: MediaItem,
@@ -1180,11 +1270,14 @@ private fun VideoPlayer(
                         // instead keeps the controls and the bars in step. A swipe or pinch claimed by
                         // videoGestures arrives as a cancel.
                         val detector = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
+                            /** Handles down and applies the associated action for. */
                             override fun onDown(e: MotionEvent) = true
+                            /** Handles single tap up and applies the associated action for. */
                             override fun onSingleTapUp(e: MotionEvent): Boolean {
                                 tap()
                                 return true
                             }
+                            /** Handles long press and applies the associated action for. */
                             override fun onLongPress(e: MotionEvent) = longPress()
                         })
                         val touches = View.OnTouchListener { _, e -> detector.onTouchEvent(e); true }
@@ -1211,7 +1304,10 @@ private fun VideoPlayer(
         if (onCapture != null && (controlsShown || scale > ZOOMED_IN)) {
             CaptureButton(
                 Icons.Filled.PhotoCamera,
-                if (scale > ZOOMED_IN) "Save the zoomed-in part of this frame as a picture" else "Save this frame as a picture",
+                stringResource(
+                    if (scale > ZOOMED_IN) R.string.gallery_save_zoomed_frame_description
+                    else R.string.gallery_save_frame_description
+                ),
                 chrome = chrome || controlsShown,
                 video = true
             ) {
@@ -1323,6 +1419,7 @@ private suspend fun PointerInputScope.detectInstantTaps(
     }
 }
 
+/** Renders the zoomable image UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun ZoomableImage(
     model: Any?,

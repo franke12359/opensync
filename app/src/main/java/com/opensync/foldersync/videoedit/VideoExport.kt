@@ -105,6 +105,7 @@ private fun containerFrameRate(context: Context, uri: Uri): Float? {
     }
 }
 
+/** Provides the audio duration ms result required by the video export component. */
 private fun audioDurationMs(context: Context, uri: Uri): Long? {
     val r = MediaMetadataRetriever()
     return try {
@@ -249,6 +250,7 @@ private fun buildComposition(context: Context, uri: Uri, e: VideoEdits, meta: Vi
  */
 @OptIn(UnstableApi::class)
 private fun musicSequence(context: Context, music: MusicTrack, outputMs: Long, speedChanged: Boolean): EditedMediaItemSequence {
+    /** Produces track for the video export workflow. */
     fun track(clipEndMs: Long?): EditedMediaItem {
         val item = MediaItem.Builder().setUri(music.uri)
             .apply { clipEndMs?.let { setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(it).build()) } }
@@ -275,10 +277,12 @@ private suspend fun runTransformer(context: Context, composition: Composition, o
         suspendCancellableCoroutine<Unit> { cont ->
             val transformer = Transformer.Builder(context)
                 .addListener(object : Transformer.Listener {
+                    /** Handles completed and applies the associated action for. */
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         if (cont.isActive) cont.resume(Unit)
                     }
 
+                    /** Handles the error callback and updates the associated component state. */
                     override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
                         if (cont.isActive) cont.resumeWithException(exportException)
                     }
@@ -289,6 +293,7 @@ private suspend fun runTransformer(context: Context, composition: Composition, o
             val handler = Handler(Looper.getMainLooper())
             val holder = ProgressHolder()
             val poll = object : Runnable {
+                /** Produces run for the video export workflow. */
                 override fun run() {
                     if (!cont.isActive) return
                     if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) onProgress(holder.progress)
@@ -301,6 +306,7 @@ private suspend fun runTransformer(context: Context, composition: Composition, o
         }
     }
 
+/** Provides the temp file result required by the video export component. */
 private fun tempFile(context: Context, ext: String) =
     File(File(context.cacheDir, "video_edit").apply { mkdirs() }, "export_${System.nanoTime()}.$ext")
 
@@ -312,6 +318,7 @@ private fun copyDir(context: Context, uri: Uri, publicDir: String): File =
     uri.takeIf { it.scheme == "file" && !isInAppStorage(context, it) }?.path?.let { File(it).parentFile }?.takeIf { it.canWrite() }
         ?: File(Environment.getExternalStoragePublicDirectory(publicDir), "OpenSync").apply { mkdirs() }
 
+/** Provides the base name result required by the video export component. */
 private fun baseName(uri: Uri, fallback: String) =
     uri.takeIf { it.scheme == "file" }?.path?.let { File(it).nameWithoutExtension }?.takeIf { it.isNotBlank() } ?: fallback
 

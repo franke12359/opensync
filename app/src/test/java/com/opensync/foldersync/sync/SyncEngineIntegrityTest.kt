@@ -1,6 +1,7 @@
 package com.opensync.foldersync.sync
 
 import com.opensync.foldersync.data.FolderPair
+import com.opensync.foldersync.data.ConflictRule
 import com.opensync.foldersync.data.SyncDirection
 import com.opensync.foldersync.data.SyncMode
 import com.opensync.foldersync.provider.RemoteFile
@@ -52,7 +53,7 @@ class SyncEngineIntegrityTest {
             override fun update(message: String, done: Int, total: Int) = Unit
 
             override fun updateFile(message: String, done: Int, total: Int, filePercent: Int) {
-                assertEquals(1, done)
+                assertEquals(0, done)
                 assertEquals(1, total)
                 fileProgress += filePercent
             }
@@ -62,6 +63,109 @@ class SyncEngineIntegrityTest {
 
         assertTrue("current file should report intermediate progress", fileProgress.any { it in 1..99 })
         assertEquals(100, fileProgress.last())
+    }
+
+    @Test
+    fun progressCountsCompletedFilesAndKeepsTheCurrentTransferPending() {
+        val source = MemoryProvider(
+            linkedMapOf(
+                "unchanged.txt" to "same".toByteArray(),
+                "copy.txt" to "new content".toByteArray()
+            )
+        )
+        val destination = MemoryProvider(mapOf("unchanged.txt" to "same".toByteArray()))
+        val updates = mutableListOf<Triple<String, Int, Int>>()
+        val currentFileUpdates = mutableListOf<Triple<String, Int, Int>>()
+        val progress = object : SyncEngine.Progress {
+            override fun update(message: String, done: Int, total: Int) {
+                updates += Triple(message, done, total)
+            }
+
+            override fun updateFile(message: String, done: Int, total: Int, filePercent: Int) {
+                currentFileUpdates += Triple(message, done, total)
+            }
+        }
+
+        engine(source, destination).run(emptyList(), progress)
+
+        assertTrue(updates.contains(Triple("", 1, 2)))
+        assertTrue(currentFileUpdates.any { (message, done, total) ->
+            message == "↑ copy.txt" && done == 1 && total == 2
+        })
+        assertTrue(updates.contains(Triple("", 2, 2)))
+    }
+
+    @Test
+    fun oneWayTransferPlanCopiesSmallestFilesFirst() {
+        val source = MemoryProvider(
+            linkedMapOf(
+                "large.txt" to ByteArray(9) { it.toByte() },
+                "small.txt" to byteArrayOf(1)
+            )
+        )
+        val destination = MemoryProvider()
+        val transferOrder = mutableListOf<String>()
+        val progress = object : SyncEngine.Progress {
+            override fun update(message: String, done: Int, total: Int) = Unit
+
+            override fun updateFile(message: String, done: Int, total: Int, filePercent: Int) {
+                if (transferOrder.lastOrNull() != message) transferOrder += message
+            }
+        }
+
+        engine(source, destination).run(emptyList(), progress)
+
+        assertEquals(listOf("↑ small.txt", "↑ large.txt"), transferOrder)
+    }
+
+    @Test
+    fun twoWayTransferPlanSortsUploadsAndDownloadsTogetherBySize() {
+        val local = MemoryProvider(mapOf("large-local.txt" to ByteArray(9) { it.toByte() }))
+        val remote = MemoryProvider(mapOf("small-remote.txt" to byteArrayOf(1)))
+        val transferOrder = mutableListOf<String>()
+        val progress = object : SyncEngine.Progress {
+            override fun update(message: String, done: Int, total: Int) = Unit
+
+            override fun updateFile(message: String, done: Int, total: Int, filePercent: Int) {
+                if (transferOrder.lastOrNull() != message) transferOrder += message
+            }
+        }
+        val sync = SyncEngine(
+            local,
+            remote,
+            FolderPair(id = 1, name = "two-way-size-test", localFolder = "source", syncMode = SyncMode.TWO_WAY),
+            File(System.getProperty("java.io.tmpdir") ?: ".")
+        )
+
+        sync.run(emptyList(), progress)
+
+        assertEquals(listOf("↓ small-remote.txt", "↑ large-local.txt"), transferOrder)
+    }
+
+    @Test
+    fun skippedTwoWayConflictRemainsCountedAsUnsynchronized() {
+        val source = MemoryProvider(mapOf("conflict.txt" to "local".toByteArray()))
+        val destination = MemoryProvider(mapOf("conflict.txt" to "remote".toByteArray()))
+        val updates = mutableListOf<Pair<Int, Int>>()
+        val progress = SyncEngine.Progress { _, done, total -> updates += done to total }
+        val pair = FolderPair(
+            id = 1,
+            name = "conflict-test",
+            localFolder = "source",
+            syncMode = SyncMode.TWO_WAY,
+            conflictRule = ConflictRule.SKIP
+        )
+        val sync = SyncEngine(
+            source,
+            destination,
+            pair,
+            File(System.getProperty("java.io.tmpdir") ?: ".")
+        )
+
+        sync.run(emptyList(), progress)
+
+        assertTrue(updates.isNotEmpty())
+        assertTrue(updates.all { (done, total) -> done == 0 && total == 1 })
     }
 
     @Test

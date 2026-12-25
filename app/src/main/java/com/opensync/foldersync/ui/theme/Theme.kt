@@ -23,6 +23,7 @@ private val DarkColors = darkColorScheme(
     tertiary = Color(0xFF9CD49F)
 )
 
+/** Renders the open sync theme UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 fun OpenSyncTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),

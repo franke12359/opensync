@@ -28,6 +28,7 @@ object NoteParser {
     private const val MIN_IMAGE_BYTES = 2_048
     private const val MAX_TEXT_ENTRY_BYTES = 6_000_000
 
+    /** Parses the input from its encoded representation. */
     suspend fun parse(context: Context, src: File): ParsedNote = withContext(Dispatchers.IO) {
         val title = src.nameWithoutExtension
         val outDir = File(context.cacheDir, "notes/${src.absolutePath.hashCode()}").apply {
@@ -91,6 +92,7 @@ object NoteParser {
         carveText(data, text)
     }
 
+    /** Finds complete PNG/JPEG signatures in container bytes and saves valid images to the output directory. */
     private fun carveImages(data: ByteArray, outDir: File, images: MutableList<String>) {
         val png = intArrayOf(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
         val iend = intArrayOf(0x49, 0x45, 0x4E, 0x44)
@@ -119,6 +121,7 @@ object NoteParser {
         }
     }
 
+    /** Extracts printable ASCII/UTF-8 and UTF-16LE runs from arbitrary bytes. */
     private fun carveText(data: ByteArray, out: StringBuilder) {
         // UTF-8 / ASCII runs.
         val run = StringBuilder()
@@ -138,12 +141,14 @@ object NoteParser {
         flushRun(run, out)
     }
 
+    /** Appends a candidate text run only when it is long enough and resembles readable prose. */
     private fun flushRun(run: StringBuilder, out: StringBuilder) {
         val s = run.toString().trim()
         run.setLength(0)
         if (s.length >= 4 && looksLikeProse(s)) out.append(s).append('\n')
     }
 
+    /** Saves a sufficiently large recovered image and records its absolute path. */
     private fun addImage(
         bytes: ByteArray, outDir: File, idx: Int, images: MutableList<String>, forceExt: String? = null
     ) {
@@ -153,12 +158,14 @@ object NoteParser {
         runCatching { f.writeBytes(bytes); images.add(f.absolutePath) }
     }
 
+    /** Checks whether [sig] matches the bytes beginning at [pos]. */
     private fun matchAt(data: ByteArray, pos: Int, sig: IntArray): Boolean {
         if (pos + sig.size > data.size) return false
         for (j in sig.indices) if ((data[pos + j].toInt() and 0xFF) != sig[j]) return false
         return true
     }
 
+    /** Finds the first occurrence of [sig] at or after [from], or returns -1 when absent. */
     private fun indexOf(data: ByteArray, sig: IntArray, from: Int): Int {
         var i = maxOf(from, 0)
         while (i + sig.size <= data.size) {
@@ -178,6 +185,7 @@ object NoteParser {
         else String(bytes, Charsets.UTF_8)
     }
 
+    /** Checks whether trimmed input begins with a JSON object or array delimiter. */
     private fun looksLikeJson(s: String): Boolean {
         val t = s.trim()
         return t.startsWith("{") || t.startsWith("[")
@@ -196,6 +204,7 @@ object NoteParser {
         }
     }
 
+    /** Recursively collects readable string values from JSON objects and arrays. */
     private fun walkJson(node: Any?, out: StringBuilder) {
         when (node) {
             is JSONObject -> {
@@ -209,6 +218,7 @@ object NoteParser {
 
     private val PROSE_PUNCT = ".,!?;:'\"()[]{}-–—/@#%&*+=_·…".toSet()
 
+    /** Rejects short, binary-like, identifier-like, and otherwise implausible prose fragments. */
     private fun looksLikeProse(s: String): Boolean {
         val t = s.trim()
         if (t.length < 2) return false
@@ -222,6 +232,7 @@ object NoteParser {
         return true
     }
 
+    /** Strips markup and appends readable non-empty lines from unstructured text. */
     private fun extractLooseText(raw: String, out: StringBuilder) {
         val noTags = raw.replace(Regex("<[^>]+>"), " ")
         for (line in noTags.split('\n')) {
@@ -230,6 +241,7 @@ object NoteParser {
         }
     }
 
+    /** Trims lines, removes empty and duplicate entries, and caps extracted text size. */
     private fun cleanText(s: String): String =
         s.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
             .distinct()

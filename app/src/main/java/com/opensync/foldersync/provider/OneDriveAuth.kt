@@ -29,6 +29,7 @@ object OneDriveAuth {
     val refreshToken = MutableStateFlow<String?>(null)
     val error = MutableStateFlow<String?>(null)
 
+    /** Provides the begin result required by the one drive auth component. */
     fun begin(clientId: String): String {
         val v = randomVerifier()
         verifier = v
@@ -45,6 +46,7 @@ object OneDriveAuth {
             "&code_challenge_method=S256"
     }
 
+    /** Provides the complete result required by the one drive auth component. */
     suspend fun complete(code: String) = withContext(Dispatchers.IO) {
         val clientId = pendingClientId
         val v = verifier
@@ -79,18 +81,23 @@ object OneDriveAuth {
         }
     }
 
+    /** Provides the fail result required by the one drive auth component. */
     fun fail(message: String) { error.value = message }
 
+    /** Provides the enc result required by the one drive auth component. */
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
+    /** Provides the random verifier result required by the one drive auth component. */
     private fun randomVerifier(): String {
         val chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
         val sr = SecureRandom()
         return buildString { repeat(64) { append(chars[sr.nextInt(chars.length)]) } }
     }
 
+    /** Provides the sha256 result required by the one drive auth component. */
     private fun sha256(data: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(data)
 
+    /** Provides the base64 url result required by the one drive auth component. */
     private fun base64Url(data: ByteArray): String =
         Base64.encodeToString(data, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
 }

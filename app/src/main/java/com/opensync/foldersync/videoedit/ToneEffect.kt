@@ -26,6 +26,7 @@ internal class ToneParams(
     val vignette: Float
 ) {
     companion object {
+        /** Produces from for the tone effect workflow. */
         fun from(color: ColorEdits, tone: ToneEdits) = ToneParams(
             colorMatrix = glRgbMatrix(colorMatrixFor(color)),
             exposure = tone.exposure,
@@ -45,6 +46,7 @@ internal class ToneParams(
  */
 @OptIn(UnstableApi::class)
 internal class ToneEffect(@Volatile var params: ToneParams) : GlEffect {
+    /** Converts the current value to gl shader program for use by the tone effect workflow. */
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram = ToneShaderProgram(this, useHdr)
 }
 
@@ -69,6 +71,7 @@ private class ToneShaderProgram(private val effect: ToneEffect, private val useH
         )
     }
 
+    /** Provides the configure result required by the tone effect component. */
     override fun configure(inputWidth: Int, inputHeight: Int): Size {
         texelW = 1f / inputWidth
         texelH = 1f / inputHeight
@@ -76,6 +79,7 @@ private class ToneShaderProgram(private val effect: ToneEffect, private val useH
         return Size(inputWidth, inputHeight)
     }
 
+    /** Draws frame onto the supplied canvas. */
     override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
         val p = effect.params
         try {
@@ -97,6 +101,7 @@ private class ToneShaderProgram(private val effect: ToneEffect, private val useH
         }
     }
 
+    /** Provides the release result required by the tone effect component. */
     override fun release() {
         super.release()
         try {

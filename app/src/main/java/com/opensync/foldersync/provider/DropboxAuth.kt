@@ -44,6 +44,7 @@ object DropboxAuth {
             "&redirect_uri=$REDIRECT"
     }
 
+    /** Provides the complete result required by the dropbox auth component. */
     suspend fun complete(code: String) = withContext(Dispatchers.IO) {
         val appKey = pendingAppKey
         val v = verifier
@@ -77,17 +78,21 @@ object DropboxAuth {
         }
     }
 
+    /** Provides the fail result required by the dropbox auth component. */
     fun fail(message: String) { error.value = message }
 
+    /** Provides the random verifier result required by the dropbox auth component. */
     private fun randomVerifier(): String {
         val chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
         val sr = SecureRandom()
         return buildString { repeat(64) { append(chars[sr.nextInt(chars.length)]) } }
     }
 
+    /** Provides the sha256 result required by the dropbox auth component. */
     private fun sha256(data: ByteArray): ByteArray =
         MessageDigest.getInstance("SHA-256").digest(data)
 
+    /** Provides the base64 url result required by the dropbox auth component. */
     private fun base64Url(data: ByteArray): String =
         Base64.encodeToString(data, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
 }

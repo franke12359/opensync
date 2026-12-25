@@ -28,10 +28,13 @@ object VaultCrypto {
 
     private val rng = SecureRandom()
 
+    /** Provides the random bytes result required by the vault crypto component. */
     fun randomBytes(n: Int): ByteArray = ByteArray(n).also { rng.nextBytes(it) }
 
+    /** Provides the random aes key result required by the vault crypto component. */
     fun randomAesKey(): SecretKey = SecretKeySpec(randomBytes(KEY_BITS / 8), "AES")
 
+    /** Provides the derive key result required by the vault crypto component. */
     fun deriveKey(password: CharArray, salt: ByteArray, iterations: Int = PBKDF2_ITERATIONS): SecretKey {
         val spec = PBEKeySpec(password, salt, iterations, KEY_BITS)
         try {
@@ -59,7 +62,9 @@ object VaultCrypto {
         return cipher.doFinal(ct)
     }
 
+    /** Provides the b64 result required by the vault crypto component. */
     fun b64(b: ByteArray): String = Base64.encodeToString(b, Base64.NO_WRAP)
+    /** Produces unb64 for the vault crypto workflow. */
     fun unb64(s: String): ByteArray = Base64.decode(s, Base64.NO_WRAP)
 
     /** Encrypt [input] to [output] as: magic || baseNonce || (len:4, chunk)* . Returns plaintext bytes. */
@@ -109,6 +114,7 @@ object VaultCrypto {
         return total
     }
 
+    /** Provides the chunk nonce result required by the vault crypto component. */
     private fun chunkNonce(base: ByteArray, counter: Int): ByteArray = base.copyOf().also {
         it[8] = (counter ushr 24).toByte()
         it[9] = (counter ushr 16).toByte()
@@ -116,13 +122,16 @@ object VaultCrypto {
         it[11] = counter.toByte()
     }
 
+    /** Provides the int bytes result required by the vault crypto component. */
     private fun intBytes(v: Int) =
         byteArrayOf((v ushr 24).toByte(), (v ushr 16).toByte(), (v ushr 8).toByte(), v.toByte())
 
+    /** Provides the be int result required by the vault crypto component. */
     private fun beInt(b: ByteArray) =
         ((b[0].toInt() and 0xff) shl 24) or ((b[1].toInt() and 0xff) shl 16) or
             ((b[2].toInt() and 0xff) shl 8) or (b[3].toInt() and 0xff)
 
+    /** Provides the write int result required by the vault crypto component. */
     private fun writeInt(out: OutputStream, v: Int) = out.write(intBytes(v))
 
     /** Read up to buf.size bytes, looping past short reads; returns count (0 at EOF). */

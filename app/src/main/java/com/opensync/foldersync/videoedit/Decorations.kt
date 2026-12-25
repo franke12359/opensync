@@ -58,12 +58,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.opensync.foldersync.R
 import kotlin.math.min
 import androidx.compose.foundation.Canvas as ComposeCanvas
 
-internal enum class DecorateMode(val label: String) { TEXT("Text"), STICKER("Stickers"), DRAW("Draw") }
+internal enum class DecorateMode { TEXT, STICKER, DRAW }
 
 internal val DECO_COLORS = listOf(
     0xFFFFFFFF, 0xFF000000, 0xFFE53935, 0xFFFB8C00, 0xFFFDD835, 0xFF43A047,
@@ -90,6 +92,7 @@ internal object DecorationRenderer {
         strokeJoin = Paint.Join.ROUND
     }
 
+    /** Draws the content onto the supplied canvas. */
     fun draw(canvas: Canvas, w: Float, h: Float, decorations: List<Decoration>, strokes: List<DrawStroke>) {
         val unit = min(w, h)
         for (s in strokes) {
@@ -118,6 +121,7 @@ internal object DecorationRenderer {
         }
     }
 
+    /** Draws text onto the supplied canvas. */
     private fun drawText(canvas: Canvas, d: TextDecoration, w: Float, h: Float) {
         val lines = d.text.split('\n')
         textPaint.textSize = d.scale * min(w, h)
@@ -179,6 +183,7 @@ internal object DecorationRenderer {
         return bmp
     }
 
+    /** Reports whether light holds in the current context. */
     private fun isLight(c: Int): Boolean {
         val r = c ushr 16 and 0xFF
         val g = c ushr 8 and 0xFF
@@ -273,6 +278,7 @@ internal fun DecorationLayer(
     }
 }
 
+/** Renders the decorate panel UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 internal fun DecoratePanel(
     mode: DecorateMode,
@@ -294,8 +300,13 @@ internal fun DecoratePanel(
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             DecorateMode.entries.forEach { m ->
+                val labelRes = when (m) {
+                    DecorateMode.TEXT -> R.string.media_decorate_text
+                    DecorateMode.STICKER -> R.string.media_decorate_sticker
+                    DecorateMode.DRAW -> R.string.media_decorate_draw
+                }
                 Text(
-                    m.label,
+                    stringResource(labelRes),
                     color = if (m == mode) MaterialTheme.colorScheme.primary else Color(0xFFBBBBBB),
                     fontSize = 13.sp,
                     modifier = Modifier.clip(RoundedCornerShape(16.dp))
@@ -314,10 +325,10 @@ internal fun DecoratePanel(
                         TextButton(onClick = onAddText) {
                             Icon(Icons.Filled.Add, null, tint = Color.White)
                             Spacer(Modifier.width(6.dp))
-                            Text("Add text", color = Color.White)
+                            Text(stringResource(R.string.media_add_text), color = Color.White)
                         }
                     }
-                    Hint("Tap text to change it; drag to move, pinch to resize.")
+                    Hint(stringResource(R.string.media_text_hint))
                 } else {
                     ColorRow(t.color) { onUpdate(t.copy(color = it)) }
                     Row(
@@ -325,12 +336,21 @@ internal fun DecoratePanel(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         LabelStyle.entries.forEach { s ->
-                            Chip(s.name.lowercase().replaceFirstChar { it.uppercase() }, s == t.style) { onUpdate(t.copy(style = s)) }
+                            val styleLabel = when (s) {
+                                LabelStyle.PLAIN -> R.string.media_text_style_plain
+                                LabelStyle.OUTLINE -> R.string.media_text_style_outline
+                                LabelStyle.BOX -> R.string.media_text_style_box
+                            }
+                            Chip(stringResource(styleLabel), s == t.style) { onUpdate(t.copy(style = s)) }
                             Spacer(Modifier.width(6.dp))
                         }
                         Spacer(Modifier.weight(1f))
-                        IconButton(onClick = { onEditText(t) }) { Icon(Icons.Filled.Edit, "Edit text", tint = Color.White) }
-                        IconButton(onClick = { onDelete(t) }) { Icon(Icons.Filled.Delete, "Delete", tint = Color.White) }
+                        IconButton(onClick = { onEditText(t) }) {
+                            Icon(Icons.Filled.Edit, stringResource(R.string.media_edit_text), tint = Color.White)
+                        }
+                        IconButton(onClick = { onDelete(t) }) {
+                            Icon(Icons.Filled.Delete, stringResource(R.string.delete), tint = Color.White)
+                        }
                     }
                     SizeSlider(t.scale, 0.03f, 0.3f) { onUpdate(t.copy(scale = it)) }
                 }
@@ -353,21 +373,29 @@ internal fun DecoratePanel(
                 if (s != null) {
                     Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { SizeSlider(s.scale, 0.06f, 0.6f) { onUpdate(s.copy(scale = it)) } }
-                        IconButton(onClick = { onDelete(s) }) { Icon(Icons.Filled.Delete, "Delete", tint = Color.White) }
+                        IconButton(onClick = { onDelete(s) }) {
+                            Icon(Icons.Filled.Delete, stringResource(R.string.delete), tint = Color.White)
+                        }
                     }
                 } else {
-                    Hint("Tap a sticker to add it; drag to move, pinch to resize.")
+                    Hint(stringResource(R.string.media_sticker_hint))
                 }
             }
             DecorateMode.DRAW -> {
                 ColorRow(drawColor, onDrawColor)
                 Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { SizeSlider(drawWidth, 0.004f, 0.05f, label = "Pen") { onDrawWidth(it) } }
+                    Box(Modifier.weight(1f)) {
+                        SizeSlider(drawWidth, 0.004f, 0.05f, label = stringResource(R.string.media_pen)) { onDrawWidth(it) }
+                    }
                     IconButton(onClick = onUndoStroke, enabled = hasStrokes) {
-                        Icon(Icons.AutoMirrored.Filled.Undo, "Undo last stroke", tint = if (hasStrokes) Color.White else Color.Gray)
+                        Icon(
+                            Icons.AutoMirrored.Filled.Undo,
+                            stringResource(R.string.media_undo_stroke),
+                            tint = if (hasStrokes) Color.White else Color.Gray
+                        )
                     }
                     TextButton(onClick = onClearStrokes, enabled = hasStrokes) {
-                        Text("Clear", color = if (hasStrokes) Color.White else Color.Gray)
+                        Text(stringResource(R.string.media_clear), color = if (hasStrokes) Color.White else Color.Gray)
                     }
                 }
             }
@@ -375,6 +403,7 @@ internal fun DecoratePanel(
     }
 }
 
+/** Renders the hint UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun Hint(text: String) {
     Text(
@@ -385,6 +414,7 @@ private fun Hint(text: String) {
     )
 }
 
+/** Renders the chip UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     Text(
@@ -398,6 +428,7 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     )
 }
 
+/** Renders the color row UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 internal fun ColorRow(selected: Int, onPick: (Int) -> Unit) {
     LazyRow(
@@ -415,10 +446,11 @@ internal fun ColorRow(selected: Int, onPick: (Int) -> Unit) {
     }
 }
 
+/** Renders the size slider UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
-private fun SizeSlider(value: Float, minV: Float, maxV: Float, label: String = "Size", onValue: (Float) -> Unit) {
+private fun SizeSlider(value: Float, minV: Float, maxV: Float, label: String = "", onValue: (Float) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = Color(0xFFDDDDDD), fontSize = 13.sp, modifier = Modifier.width(50.dp))
+        Text(label.ifBlank { stringResource(R.string.media_size) }, color = Color(0xFFDDDDDD), fontSize = 13.sp, modifier = Modifier.width(50.dp))
         Slider(value = value.coerceIn(minV, maxV), onValueChange = onValue, valueRange = minV..maxV, modifier = Modifier.weight(1f))
     }
 }
@@ -435,7 +467,7 @@ internal fun TextDecorationDialog(
     var style by remember { mutableStateOf(initial?.style ?: LabelStyle.OUTLINE) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Add text" else "Edit text") },
+        title = { Text(stringResource(if (initial == null) R.string.media_add_text else R.string.media_edit_text)) },
         text = {
             Column {
                 OutlinedTextField(value = text, onValueChange = { text = it }, minLines = 1, maxLines = 4, modifier = Modifier.fillMaxWidth())
@@ -453,7 +485,13 @@ internal fun TextDecorationDialog(
                 Row {
                     LabelStyle.entries.forEach { s ->
                         Text(
-                            s.name.lowercase().replaceFirstChar { it.uppercase() },
+                            stringResource(
+                                when (s) {
+                                    LabelStyle.PLAIN -> R.string.media_text_style_plain
+                                    LabelStyle.OUTLINE -> R.string.media_text_style_outline
+                                    LabelStyle.BOX -> R.string.media_text_style_box
+                                }
+                            ),
                             color = if (s == style) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             fontSize = 13.sp,
                             modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { style = s }.padding(8.dp)
@@ -463,8 +501,10 @@ internal fun TextDecorationDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(text.trim(), color, style) }, enabled = text.isNotBlank()) { Text("Done") }
+            TextButton(onClick = { onConfirm(text.trim(), color, style) }, enabled = text.isNotBlank()) {
+                Text(stringResource(R.string.pdf_done))
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
 }

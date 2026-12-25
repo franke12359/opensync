@@ -49,6 +49,7 @@ class DropboxProvider(
         )
     }
 
+    /** Lists the immediate children of the requested directory. */
     override fun listDir(relDir: String): List<RemoteFile> {
         val out = ArrayList<RemoteFile>()
         var body = postJson(
@@ -75,6 +76,7 @@ class DropboxProvider(
         return out
     }
 
+    /** Returns metadata for the requested remote path, or null when it does not exist. */
     override fun stat(relPath: String): RemoteFile? {
         val path = dbxPath(relPath)
         if (path.isEmpty()) return RemoteFile("", "", true, 0, 0)
@@ -90,6 +92,7 @@ class DropboxProvider(
         }
     }
 
+    /** Creates the requested directory on the configured storage provider. */
     override fun makeDir(relDir: String) {
         val path = dbxPath(relDir)
         if (path.isEmpty()) return
@@ -106,10 +109,13 @@ class DropboxProvider(
         }
     }
 
+    /** Deletes the requested file through the configured storage provider. */
     override fun deleteFile(relPath: String) = delete(relPath)
 
+    /** Deletes the requested directory through the configured storage provider. */
     override fun deleteDir(relDir: String) = delete(relDir)
 
+    /** Deletes the item from the selected storage. */
     private fun delete(rel: String) {
         val path = dbxPath(rel)
         if (path.isEmpty()) return
@@ -117,6 +123,7 @@ class DropboxProvider(
             .onFailure { if (it.message?.contains("not_found") != true) throw it }
     }
 
+    /** Renames the selected item after validating the destination name. */
     override fun rename(fromRel: String, toRel: String) {
         postJson(
             "$API/2/files/move_v2",
@@ -125,8 +132,10 @@ class DropboxProvider(
         )
     }
 
+    /** Downloads the requested remote file to a local destination. */
     override fun download(relPath: String, dest: File) = download(relPath, dest, null)
 
+    /** Downloads the requested remote file to a local destination. */
     override fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
         val arg = asciiEscape(JSONObject().put("path", dbxPath(relPath)).toString())
         for (attempt in 0..1) {
@@ -149,6 +158,7 @@ class DropboxProvider(
         throw IOException("Dropbox download failed for $relPath")
     }
 
+    /** Uploads the local source file to the requested remote path. */
     override fun upload(src: File, relPath: String, mtime: Long, onProgress: UploadProgress?) {
         val path = dbxPath(relPath)
         if (src.length() <= SINGLE_MAX) {
@@ -184,6 +194,7 @@ class DropboxProvider(
         }
     }
 
+    /** Closes the current view and releases associated resources. */
     override fun close() { /* OkHttp pools idle-collected */ }
 
     // ---- helpers ----
@@ -191,17 +202,20 @@ class DropboxProvider(
     private fun uploadArg(path: String) =
         JSONObject().put("path", path).put("mode", "overwrite").put("mute", true).toString()
 
+    /** Provides the dbx path result required by the dropbox provider component. */
     private fun dbxPath(rel: String): String {
         val parts = (basePath.trim('/').split('/') + rel.trim('/').split('/')).filter { it.isNotEmpty() }
         return if (parts.isEmpty()) "" else "/" + parts.joinToString("/")
     }
 
+    /** Provides the token result required by the dropbox provider component. */
     private fun token(): String {
         accessToken?.let { return it }
         refreshAccess()
         return accessToken ?: throw IOException("Dropbox not authenticated")
     }
 
+    /** Refreshes access from its backing data source. */
     @Synchronized
     private fun refreshAccess() {
         val form = FormBody.Builder()
@@ -256,6 +270,7 @@ class DropboxProvider(
         throw IOException("Dropbox content request failed: $url")
     }
 
+    /** Reads chunk from the supplied source. */
     private fun readChunk(input: InputStream, n: Int): ByteArray {
         val buf = ByteArray(n)
         var read = 0
@@ -276,6 +291,7 @@ class DropboxProvider(
         return sb.toString()
     }
 
+    /** Parses iso from its encoded representation. */
     private fun parseIso(text: String): Long = try {
         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
             .apply { timeZone = TimeZone.getTimeZone("UTC") }

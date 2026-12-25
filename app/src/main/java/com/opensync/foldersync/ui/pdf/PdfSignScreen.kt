@@ -59,7 +59,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.opensync.foldersync.R
 import com.opensync.foldersync.pdf.PdfDoc
 import com.opensync.foldersync.pdf.PdfRequest
 import com.opensync.foldersync.pdf.PdfSigner
@@ -67,6 +69,7 @@ import com.opensync.foldersync.pdf.SignPlacement
 import kotlinx.coroutines.launch
 import java.io.File
 
+/** Renders the pdf sign screen UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PdfSignScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
@@ -85,35 +88,39 @@ fun PdfSignScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
     var showPad by remember { mutableStateOf(false) }
 
     DisposableEffect(path) {
-        if (path == null) error = "No file to sign"
+        if (path == null) error = context.getString(R.string.pdf_no_file_sign)
         else try {
             val opened = PdfDoc.open(File(path))
             doc = opened
             pageCount = opened.pageCount
         } catch (e: Exception) {
-            error = e.message ?: "Cannot open this PDF"
+            error = e.message ?: context.getString(R.string.pdf_cannot_open)
         }
         onDispose { doc?.close() }
     }
 
+    /** Persists the value for later use. */
     fun save() {
         val src = path ?: return
         val sig = signature
         if (sig == null || placements.isEmpty()) {
-            Toast.makeText(context, "Draw a signature and tap the page to place it", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, R.string.pdf_signature_prompt, Toast.LENGTH_SHORT).show()
             return
         }
         scope.launch {
             busy = true
             try {
-                val dest = File(File(src).parentFile, "${File(src).nameWithoutExtension} (signed).pdf")
+                val dest = File(
+                    File(src).parentFile,
+                    "${File(src).nameWithoutExtension} (${context.getString(R.string.pdf_signed_suffix)}).pdf"
+                )
                 PdfSigner.save(File(src), dest, sig, placements)
                 busy = false
-                Toast.makeText(context, "Saved → ${dest.name}", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, context.getString(R.string.pdf_saved_as, dest.name), Toast.LENGTH_LONG).show()
                 onSaved(dest.absolutePath)
             } catch (e: Exception) {
                 busy = false
-                error = e.message ?: "Save failed"
+                error = e.message ?: context.getString(R.string.pdf_save_failed)
             }
         }
     }
@@ -121,18 +128,18 @@ fun PdfSignScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Sign") },
+                title = { Text(stringResource(R.string.pdf_sign)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
                 actions = {
                     IconButton(onClick = { placements = placements.dropLast(1) }, enabled = placements.isNotEmpty()) {
-                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo")
+                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = stringResource(R.string.undo))
                     }
                     IconButton(onClick = { save() }, enabled = !busy) {
-                        Icon(Icons.Filled.Check, contentDescription = "Save")
+                        Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.save))
                     }
                 }
             )
@@ -143,17 +150,17 @@ fun PdfSignScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Button(onClick = { showPad = true }) {
                             Icon(Icons.Filled.Gesture, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text(if (signature == null) "  Draw signature" else "  Redraw")
+                            Text("  " + stringResource(if (signature == null) R.string.pdf_draw_signature else R.string.pdf_redraw_signature))
                         }
                         Text(
-                            if (signature == null) "  Draw, then tap the page" else "  Tap the page to place",
+                            "  " + stringResource(if (signature == null) R.string.pdf_draw_tap_page else R.string.pdf_tap_page_place),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     if (signature != null) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Size", style = MaterialTheme.typography.labelMedium)
+                            Text(stringResource(R.string.pdf_size), style = MaterialTheme.typography.labelMedium)
                             Slider(
                                 value = sizePercent,
                                 onValueChange = { sizePercent = it },
@@ -168,11 +175,11 @@ fun PdfSignScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
                         horizontalArrangement = Arrangement.Center
                     ) {
                         IconButton(onClick = { if (currentPage > 0) currentPage-- }, enabled = currentPage > 0) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous page")
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = stringResource(R.string.pdf_previous_page))
                         }
-                        Text("Page ${currentPage + 1} / $pageCount", style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.pdf_page_count, currentPage + 1, pageCount), style = MaterialTheme.typography.bodyMedium)
                         IconButton(onClick = { if (currentPage < pageCount - 1) currentPage++ }, enabled = currentPage < pageCount - 1) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next page")
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = stringResource(R.string.pdf_next_page))
                         }
                     }
                 }
@@ -241,6 +248,7 @@ fun PdfSignScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
     }
 }
 
+/** Renders the signature pad dialog UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun SignaturePadDialog(onDismiss: () -> Unit, onDone: (Bitmap) -> Unit) {
     var strokes by remember { mutableStateOf<List<List<Offset>>>(emptyList()) }
@@ -248,7 +256,7 @@ private fun SignaturePadDialog(onDismiss: () -> Unit, onDone: (Bitmap) -> Unit) 
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Draw your signature") },
+        title = { Text(stringResource(R.string.pdf_draw_your_signature)) },
         text = {
             Box(
                 Modifier.fillMaxWidth().height(200.dp)
@@ -268,6 +276,7 @@ private fun SignaturePadDialog(onDismiss: () -> Unit, onDone: (Bitmap) -> Unit) 
                 }) {
                     val cw = size.width
                     val ch = size.height
+                    /** Draws the current value onto the supplied canvas. */
                     fun draw(s: List<Offset>) {
                         if (s.size < 2) return
                         val p = Path()
@@ -283,18 +292,21 @@ private fun SignaturePadDialog(onDismiss: () -> Unit, onDone: (Bitmap) -> Unit) 
         confirmButton = {
             val all = if (current.isNotEmpty()) strokes + listOf(current) else strokes
             TextButton(onClick = { onDone(renderSignature(all, 800, 300)) }, enabled = all.isNotEmpty()) {
-                Text("Done")
+                Text(stringResource(R.string.pdf_done))
             }
         },
         dismissButton = {
             Row {
-                TextButton(onClick = { strokes = emptyList(); current = emptyList() }) { Text("Clear") }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = { strokes = emptyList(); current = emptyList() }) {
+                    Text(stringResource(R.string.pdf_clear))
+                }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
             }
         }
     )
 }
 
+/** Renders signature using the supplied state. */
 private fun renderSignature(strokes: List<List<Offset>>, width: Int, height: Int): Bitmap {
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(bitmap)

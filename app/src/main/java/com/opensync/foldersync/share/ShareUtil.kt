@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import android.widget.Toast
+import com.opensync.foldersync.R
 import androidx.core.content.FileProvider
 import java.io.File
 
@@ -27,6 +28,7 @@ data class ShareBundle(
  */
 object ShareUtil {
 
+    /** Creates a FileProvider content URI that can be granted to a receiving app. */
     fun uriFor(context: Context, file: File): Uri =
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
 
@@ -38,6 +40,7 @@ object ShareUtil {
         "md", "markdown", "log", "yml", "yaml", "ini", "conf", "properties", "csv"
     )
 
+    /** Resolves a filename's MIME type, treating common text formats as plain text when needed. */
     fun mimeOf(name: String): String {
         val ext = name.substringAfterLast('.', "").lowercase()
         return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
@@ -56,6 +59,7 @@ object ShareUtil {
         }
     }
 
+    /** Builds a share payload from existing files, including content URIs and a common MIME type. */
     fun bundleOfFiles(context: Context, files: List<File>): ShareBundle {
         val usable = files.filter { it.isFile }
         return ShareBundle(
@@ -68,9 +72,10 @@ object ShareUtil {
     /** Share local files (they must exist on disk — download remote ones first). */
     fun shareFiles(context: Context, files: List<File>) = share(context, bundleOfFiles(context, files))
 
+    /** Opens the system chooser for a share payload and grants receivers temporary URI access. */
     fun share(context: Context, bundle: ShareBundle) {
         if (bundle.uris.isEmpty()) {
-            Toast.makeText(context, "Nothing to share", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, R.string.share_nothing_to_share, Toast.LENGTH_SHORT).show()
             return
         }
         val intent = if (bundle.uris.size == 1) {
@@ -93,7 +98,7 @@ object ShareUtil {
     /** Share note contents as plain text (what messaging / note apps expect). */
     fun shareText(context: Context, text: String, subject: String? = null) {
         if (text.isBlank()) {
-            Toast.makeText(context, "Nothing to share", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, R.string.share_nothing_to_share, Toast.LENGTH_SHORT).show()
             return
         }
         val intent = Intent(Intent.ACTION_SEND)
@@ -103,15 +108,16 @@ object ShareUtil {
         launchChooser(context, intent)
     }
 
+    /** Starts the Android chooser and shows a localized error if no receiving activity can open it. */
     private fun launchChooser(context: Context, intent: Intent) {
         try {
             context.startActivity(
-                Intent.createChooser(intent, "Share")
+                Intent.createChooser(intent, context.getString(R.string.share))
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             )
         } catch (e: Exception) {
             // Includes TransactionTooLarge on a huge text share, and "no app can handle this".
-            Toast.makeText(context, "Couldn't open the share sheet", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, R.string.share_open_failed, Toast.LENGTH_SHORT).show()
         }
     }
 }

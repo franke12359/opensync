@@ -14,6 +14,7 @@ data class SignPlacement(val pageIndex: Int, val x: Float, val y: Float, val nor
 /** Stamps a signature bitmap (transparent PNG) onto a PDF at the given placements. */
 object PdfSigner {
 
+    /** Persists the value for later use. */
     suspend fun save(src: File, dest: File, signature: Bitmap, placements: List<SignPlacement>) =
         withContext(Dispatchers.IO) {
             PDDocument.load(src).use { doc ->

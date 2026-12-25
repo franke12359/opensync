@@ -38,7 +38,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.opensync.foldersync.R
 import com.opensync.foldersync.pdf.FormField
 import com.opensync.foldersync.pdf.FormFieldType
 import com.opensync.foldersync.pdf.PdfForm
@@ -47,6 +49,7 @@ import com.opensync.foldersync.ui.components.DropdownField
 import kotlinx.coroutines.launch
 import java.io.File
 
+/** Renders the pdf form screen UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PdfFormScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
@@ -60,11 +63,11 @@ fun PdfFormScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
     // Loaded field definitions (null = still loading).
     val fields by produceState<List<FormField>?>(initialValue = null, path) {
         value = if (path == null) {
-            error = "No file to open"
+            error = context.getString(R.string.pdf_no_file_open)
             emptyList()
         } else {
             runCatching { PdfForm.readFields(File(path)) }
-                .getOrElse { error = it.message ?: "Cannot read form"; emptyList() }
+                .getOrElse { error = it.message ?: context.getString(R.string.pdf_cannot_read_form); emptyList() }
         }
     }
 
@@ -76,25 +79,31 @@ fun PdfFormScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
             loaded.forEach { values.add(it.fullName to it.value) }
         }
     }
+    /** Produces value of for the pdf form workflow. */
     fun valueOf(name: String) = values.firstOrNull { it.first == name }?.second ?: ""
+    /** Updates value in the current state. */
     fun setValue(name: String, v: String) {
         val i = values.indexOfFirst { it.first == name }
         if (i >= 0) values[i] = name to v else values.add(name to v)
     }
 
+    /** Persists the value for later use. */
     fun save() {
         val src = path ?: return
         scope.launch {
             busy = true
             try {
-                val dest = File(File(src).parentFile, "${File(src).nameWithoutExtension} (filled).pdf")
+                val dest = File(
+                    File(src).parentFile,
+                    "${File(src).nameWithoutExtension} (${context.getString(R.string.pdf_filled_suffix)}).pdf"
+                )
                 PdfForm.save(File(src), dest, values.toMap())
                 busy = false
-                Toast.makeText(context, "Saved → ${dest.name}", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, context.getString(R.string.pdf_saved_as, dest.name), Toast.LENGTH_LONG).show()
                 onSaved(dest.absolutePath)
             } catch (e: Exception) {
                 busy = false
-                error = e.message ?: "Save failed"
+                error = e.message ?: context.getString(R.string.pdf_save_failed)
             }
         }
     }
@@ -102,15 +111,15 @@ fun PdfFormScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Fill form") },
+                title = { Text(stringResource(R.string.pdf_fill_form)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
                 actions = {
                     IconButton(onClick = { save() }, enabled = !busy && !fields.isNullOrEmpty()) {
-                        Icon(Icons.Filled.Check, contentDescription = "Save")
+                        Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.save))
                     }
                 }
             )
@@ -126,7 +135,7 @@ fun PdfFormScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
                 )
                 f == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 f.isEmpty() -> Text(
-                    "This PDF has no fillable form fields.",
+                    stringResource(R.string.pdf_no_form_fields),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.Center).padding(24.dp)
                 )
@@ -157,6 +166,7 @@ fun PdfFormScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
     }
 }
 
+/** Renders the field editor UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun FieldEditor(field: FormField, value: String, onChange: (String) -> Unit) {
     when (field.type) {
@@ -200,7 +210,7 @@ private fun FieldEditor(field: FormField, value: String, onChange: (String) -> U
             value = value,
             onValueChange = {},
             readOnly = true,
-            label = { Text("${field.label} (not editable)") },
+            label = { Text(stringResource(R.string.pdf_not_editable, field.label)) },
             modifier = Modifier.fillMaxWidth()
         )
     }

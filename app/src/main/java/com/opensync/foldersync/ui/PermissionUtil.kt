@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 /** Helpers around the storage/media permissions the app needs. */
 object PermissionUtil {
 
+    /** Reports whether all files access is available in the current context. */
     fun hasAllFilesAccess(): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager() else true
 
@@ -24,11 +25,13 @@ object PermissionUtil {
             arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
 
+    /** Reports whether media access is available in the current context. */
     fun hasMediaAccess(context: Context): Boolean =
         hasAllFilesAccess() || mediaPermissions.all {
             ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
         }
 
+    /** Provides the all files intent result required by the permission util component. */
     fun allFilesIntent(context: Context): Intent =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Intent(

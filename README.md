@@ -14,7 +14,9 @@ Dokumente. Die App verbindet lokalen Speicher mit Netzwerk- und Cloud-Speichern.
 - **Synchronisierung:** lokale Ordner mit einem anderen lokalen Ordner oder einem Konto im
   Backup-Modus (nur zum Remote-Ziel, ohne dort Dateien wegen lokaler Löschungen zu entfernen) oder
   bidirektional abgleichen; Konfliktregeln, Löschoptionen, Filter und WorkManager-Zeitpläne
-  konfigurieren.
+  konfigurieren. Backup-Läufe erhalten ein detailliertes, fortsetzbares Protokoll; optional wird
+  der Abschlussbericht über ein konfiguriertes SMTP-Konto versendet, höchstens einmal pro lokalem
+  Kalendertag.
 - **Notizen:** Markdown-Notizen lokal oder auf unterstützten Konten verwalten; Notizen exportieren
   und Notiz-Widgets verwenden.
 - **Tresor:** Dateien in einem passwortgeschützten, verschlüsselten privaten Tresor speichern.
@@ -23,6 +25,8 @@ Dokumente. Die App verbindet lokalen Speicher mit Netzwerk- und Cloud-Speichern.
   eine passwortgeschützte Backup-Datei exportieren und auf einem anderen Gerät zusammenführen.
 - **App-Updates:** optionale Update-Prüfung gegen ein in den Einstellungen festgelegtes
   GitHub-Repository; Installation erfolgt über den Android-Paketinstaller.
+- **Sprache:** englische, deutsche und dänische Oberfläche; standardmäßig folgt die App der
+  Gerätesprache, optional kann in den Einstellungen eine unterstützte Sprache fest gewählt werden.
 
 Ausführliche technische Übersicht: [ARCHITECTURE.md](ARCHITECTURE.md). Hinweise zu gespeicherten
 Daten, Berechtigungen und Transport-Sicherheit: [security.md](security.md). Projektspezifische

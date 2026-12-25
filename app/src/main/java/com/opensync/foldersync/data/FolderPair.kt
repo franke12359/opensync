@@ -69,30 +69,39 @@ data class FolderPair(
 
 @Dao
 interface FolderPairDao {
+    /** Observes all and exposes changes to the caller. */
     @Query("SELECT * FROM folder_pairs ORDER BY name COLLATE NOCASE")
     fun observeAll(): Flow<List<FolderPair>>
 
+    /** Returns the requested scheduled from the current data source. */
     @Query("SELECT * FROM folder_pairs WHERE enabled = 1 AND scheduleMinutes > 0")
     suspend fun getScheduled(): List<FolderPair>
 
+    /** Returns the requested all from the current data source. */
     @Query("SELECT * FROM folder_pairs")
     suspend fun getAll(): List<FolderPair>
 
+    /** Returns the requested by id from the current data source. */
     @Query("SELECT * FROM folder_pairs WHERE id = :id")
     suspend fun getById(id: Long): FolderPair?
 
+    /** Observes changes to by id and exposes them to the caller. */
     @Query("SELECT * FROM folder_pairs WHERE id = :id")
     fun observeById(id: Long): Flow<FolderPair?>
 
+    /** Adds the value to the data store. */
     @Insert
     suspend fun insert(pair: FolderPair): Long
 
+    /** Updates the value and publishes the resulting state. */
     @Update
     suspend fun update(pair: FolderPair)
 
+    /** Deletes the item from the selected storage. */
     @Delete
     suspend fun delete(pair: FolderPair)
 
+    /** Updates status and publishes the resulting state. */
     @Query("UPDATE folder_pairs SET lastSyncTime = :time, lastStatus = :status WHERE id = :id")
     suspend fun updateStatus(id: Long, time: Long, status: String)
 }

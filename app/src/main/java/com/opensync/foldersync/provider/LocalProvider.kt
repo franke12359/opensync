@@ -9,6 +9,13 @@ import java.util.Locale
 /** Storage on the device's own filesystem (used for local↔local sync and both sides' staging). */
 class LocalProvider(rootPath: String) : StorageProvider {
 
+    data class PortableFileNameResult(
+        val renamedCount: Int,
+        val skippedPaths: Set<String>,
+        val renamedPaths: Map<String, String> = emptyMap(),
+        val shortenedPaths: Map<String, String> = emptyMap()
+    )
+
     private val root = File(PathUtil.normalize(rootPath))
 
     /** Exposes the concrete [File] for a relative path so the engine can copy locally without a temp file. */
@@ -29,12 +36,14 @@ class LocalProvider(rootPath: String) : StorageProvider {
         return file
     }
 
-    /** Rename selected local files to portable names without overwriting existing entries. */
-    fun makeFileNamesPortable(relPaths: Collection<String>): Int {
+    /** Renames selected files to portable, length-limited names and leaves collisions untouched. */
+    fun makeFileNamesPortable(relPaths: Collection<String>): PortableFileNameResult {
         val renames = LinkedHashMap<String, String>()
+        val shortenedPaths = LinkedHashMap<String, String>()
         for (relPath in relPaths) {
             val oldName = PathUtil.name(relPath)
-            val newName = PathUtil.portableFileName(oldName)
+            val portableName = PathUtil.portableFileName(oldName)
+            val newName = PathUtil.shortenFileName(portableName)
             if (newName == oldName) continue
 
             val source = fileFor(relPath)
@@ -42,26 +51,37 @@ class LocalProvider(rootPath: String) : StorageProvider {
                 throw IOException("Cannot safely rename local file: ${source.absolutePath}")
             }
             val parentRel = relPath.substringBeforeLast('/', "")
-            renames[relPath] = PathUtil.childRel(parentRel, newName)
+            val newPath = PathUtil.childRel(parentRel, newName)
+            renames[relPath] = newPath
+            if (newName != portableName) shortenedPaths[relPath] = newPath
         }
-        if (renames.isEmpty()) return 0
+        if (renames.isEmpty()) return PortableFileNameResult(0, emptySet())
 
         val renameNames = renames.mapValues { PathUtil.name(it.value) }
         val parentDirs = renames.keys.map { it.substringBeforeLast('/', "") }.toSet()
+        val skippedPaths = LinkedHashSet<String>()
         for (parentRel in parentDirs) {
             val parent = fileFor(parentRel)
             val children = parent.listFiles() ?: throw IOException("Cannot list directory: ${parent.absolutePath}")
-            val finalNames = HashSet<String>()
+            val finalNames = HashMap<String, MutableList<Pair<String, String>>>()
             for (child in children) {
                 val childRel = PathUtil.childRel(parentRel, child.name)
                 val finalName = renameNames[childRel] ?: child.name
-                if (!finalNames.add(finalName.lowercase(Locale.ROOT))) {
-                    throw IOException("Portable filename collision in ${parent.absolutePath}: $finalName")
+                finalNames.getOrPut(finalName.lowercase(Locale.ROOT)) { mutableListOf() }
+                    .add(childRel to finalName)
+            }
+            for (collisions in finalNames.values.filter { it.size > 1 }) {
+                for ((relPath, finalName) in collisions) {
+                    skippedPaths += relPath
+                    skippedPaths += PathUtil.childRel(parentRel, finalName)
                 }
             }
         }
 
-        for ((fromRel, toRel) in renames) {
+        val safeRenames = renames.filter { (fromRel, toRel) ->
+            fromRel !in skippedPaths && toRel !in skippedPaths
+        }
+        for ((fromRel, toRel) in safeRenames) {
             val source = fileFor(fromRel)
             val target = fileFor(toRel)
             try {
@@ -70,9 +90,15 @@ class LocalProvider(rootPath: String) : StorageProvider {
                 throw IOException("Cannot rename local file to a portable name: ${source.absolutePath}", e)
             }
         }
-        return renames.size
+        return PortableFileNameResult(
+            safeRenames.size,
+            skippedPaths,
+            safeRenames,
+            shortenedPaths.filterKeys { it in safeRenames }
+        )
     }
 
+    /** Validates that the configured storage provider can be reached and used. */
     override fun connect() {
         if (!root.exists()) {
             if (!root.mkdirs() && !root.exists()) {
@@ -82,6 +108,7 @@ class LocalProvider(rootPath: String) : StorageProvider {
         if (!root.isDirectory) throw IOException("Not a folder: ${root.absolutePath}")
     }
 
+    /** Lists the immediate children of the requested directory. */
     override fun listDir(relDir: String): List<RemoteFile> {
         val dir = fileFor(relDir)
         if (!dir.isDirectory) throw IOException("Cannot list directory: ${dir.absolutePath}")
@@ -97,6 +124,7 @@ class LocalProvider(rootPath: String) : StorageProvider {
         }
     }
 
+    /** Returns metadata for the requested remote path, or null when it does not exist. */
     override fun stat(relPath: String): RemoteFile? {
         val f = fileFor(relPath)
         if (!f.exists()) return null
@@ -109,6 +137,7 @@ class LocalProvider(rootPath: String) : StorageProvider {
         )
     }
 
+    /** Creates the requested directory on the configured storage provider. */
     override fun makeDir(relDir: String) {
         val d = fileFor(relDir)
         if (!d.exists() && !d.mkdirs() && !d.exists()) {
@@ -116,11 +145,13 @@ class LocalProvider(rootPath: String) : StorageProvider {
         }
     }
 
+    /** Deletes the requested file through the configured storage provider. */
     override fun deleteFile(relPath: String) {
         val f = fileFor(relPath)
         if (f.exists() && !f.delete()) throw IOException("Cannot delete file: ${f.absolutePath}")
     }
 
+    /** Deletes the requested directory through the configured storage provider. */
     override fun deleteDir(relDir: String) {
         val d = fileFor(relDir)
         if (d.exists() && !d.delete()) {
@@ -128,6 +159,7 @@ class LocalProvider(rootPath: String) : StorageProvider {
         }
     }
 
+    /** Renames the selected item after validating the destination name. */
     override fun rename(fromRel: String, toRel: String) {
         val from = fileFor(fromRel)
         val to = fileFor(toRel)
@@ -144,16 +176,19 @@ class LocalProvider(rootPath: String) : StorageProvider {
         }
     }
 
+    /** Downloads the requested remote file to a local destination. */
     override fun download(relPath: String, dest: File) {
         fileFor(relPath).copyTo(dest, overwrite = true)
     }
 
+    /** Downloads the requested remote file to a local destination. */
     override fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
         fileFor(relPath).inputStream().use { input ->
             dest.outputStream().use { output -> input.copyToWithProgress(output, onProgress) }
         }
     }
 
+    /** Uploads the local source file to the requested remote path. */
     override fun upload(src: File, relPath: String, mtime: Long, onProgress: UploadProgress?) {
         val target = fileFor(relPath)
         target.parentFile?.mkdirs()
@@ -162,5 +197,6 @@ class LocalProvider(rootPath: String) : StorageProvider {
         if (mtime > 0) target.setLastModified(mtime)
     }
 
+    /** Closes the current view and releases associated resources. */
     override fun close() { /* nothing to release */ }
 }

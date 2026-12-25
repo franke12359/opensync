@@ -29,9 +29,12 @@ class FtpProvider(
 
     private var client: FTPClient? = null
 
+    /** Provides the client result required by the ftp provider component. */
     private fun client() = client ?: throw IOException("FTP not connected")
+    /** Produces full for the ftp workflow. */
     private fun full(rel: String) = PathUtil.join(rootPath, rel)
 
+    /** Validates that the configured storage provider can be reached and used. */
     override fun connect() {
         val c = if (useTls) FTPSClient("TLS", false) else FTPClient()
         if (useTls && allowSelfSigned) {
@@ -58,6 +61,7 @@ class FtpProvider(
         client = c
     }
 
+    /** Lists the immediate children of the requested directory. */
     override fun listDir(relDir: String): List<RemoteFile> {
         val files = client().listFiles(full(relDir)) ?: emptyArray()
         return files
@@ -73,6 +77,7 @@ class FtpProvider(
             }
     }
 
+    /** Returns metadata for the requested remote path, or null when it does not exist. */
     override fun stat(relPath: String): RemoteFile? {
         val parent = PathUtil.name(relPath).let { name ->
             listDir(parentOf(relPath)).firstOrNull { it.name == name }
@@ -80,12 +85,14 @@ class FtpProvider(
         return parent
     }
 
+    /** Provides the parent of result required by the ftp provider component. */
     private fun parentOf(rel: String): String {
         val r = rel.trim('/')
         val i = r.lastIndexOf('/')
         return if (i < 0) "" else r.substring(0, i)
     }
 
+    /** Creates the requested directory on the configured storage provider. */
     override fun makeDir(relDir: String) {
         val c = client()
         var acc = ""
@@ -96,14 +103,17 @@ class FtpProvider(
         }
     }
 
+    /** Deletes the requested file through the configured storage provider. */
     override fun deleteFile(relPath: String) {
         client().deleteFile(full(relPath))
     }
 
+    /** Deletes the requested directory through the configured storage provider. */
     override fun deleteDir(relDir: String) {
         client().removeDirectory(full(relDir))
     }
 
+    /** Renames the selected item after validating the destination name. */
     override fun rename(fromRel: String, toRel: String) {
         makeDir(parentOf(toRel))
         if (!client().rename(full(fromRel), full(toRel))) {
@@ -111,10 +121,12 @@ class FtpProvider(
         }
     }
 
+    /** Downloads the requested remote file to a local destination. */
     override fun download(relPath: String, dest: File) {
         download(relPath, dest, null)
     }
 
+    /** Downloads the requested remote file to a local destination. */
     override fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
         val input = client().retrieveFileStream(full(relPath))
             ?: throw IOException("FTP download failed: $relPath (${client().replyString})")
@@ -126,6 +138,7 @@ class FtpProvider(
         }
     }
 
+    /** Uploads the local source file to the requested remote path. */
     override fun upload(src: File, relPath: String, mtime: Long, onProgress: UploadProgress?) {
         makeDir(parentOf(relPath))
         FileInputStream(src).reportingProgress(onProgress).use { input ->
@@ -138,6 +151,7 @@ class FtpProvider(
         }
     }
 
+    /** Closes the current view and releases associated resources. */
     override fun close() {
         client?.let {
             runCatching { if (it.isConnected) it.logout() }
@@ -146,6 +160,7 @@ class FtpProvider(
         client = null
     }
 
+    /** Provides the gmt result required by the ftp provider component. */
     private fun gmt(millis: Long): String {
         val fmt = SimpleDateFormat("yyyyMMddHHmmss", Locale.US)
         fmt.timeZone = TimeZone.getTimeZone("GMT")

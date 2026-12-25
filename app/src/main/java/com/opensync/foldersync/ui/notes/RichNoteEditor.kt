@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
@@ -72,6 +73,7 @@ import com.opensync.foldersync.notes.Edit
 import com.opensync.foldersync.notes.NoteDocument
 import com.opensync.foldersync.notes.Style
 import com.opensync.foldersync.notes.TODO
+import com.opensync.foldersync.R
 
 /**
  * Everything the editor needs to know about the note being edited: the document, where the caret
@@ -101,6 +103,7 @@ class RichNoteState(initialMarkdown: String = "") {
     /** What the text field shows: the plain text, the caret, and the keyboard's composing region. */
     val fieldValue: TextFieldValue get() = TextFieldValue(doc.text, selection, composition)
 
+    /** Loads data into the current state. */
     fun load(markdown: String) {
         doc = NoteDocument.parse(markdown)
         selection = TextRange(0)
@@ -110,12 +113,14 @@ class RichNoteState(initialMarkdown: String = "") {
         redoStack.clear()
     }
 
+    /** Provides the remember result required by the rich note editor component. */
     private fun remember() {
         undoStack.add(Snapshot(doc, selection))
         if (undoStack.size > 200) undoStack.removeAt(0)
         redoStack.clear()
     }
 
+    /** Applies the change to the current state. */
     private fun apply(next: NoteDocument, caret: TextRange) {
         remember()
         doc = next
@@ -124,12 +129,14 @@ class RichNoteState(initialMarkdown: String = "") {
         pending = emptyMap()
     }
 
+    /** Provides the undo result required by the rich note editor component. */
     fun undo() {
         val s = undoStack.removeLastOrNull() ?: return
         redoStack.add(Snapshot(doc, selection))
         doc = s.doc; selection = s.selection; composition = null; pending = emptyMap()
     }
 
+    /** Provides the redo result required by the rich note editor component. */
     fun redo() {
         val s = redoStack.removeLastOrNull() ?: return
         undoStack.add(Snapshot(doc, selection))
@@ -162,6 +169,7 @@ class RichNoteState(initialMarkdown: String = "") {
     /** Whether [style] shows as switched on right now. */
     fun isActive(style: Style): Boolean = pending[style] ?: covered(style)
 
+    /** Toggles whether the option is enabled and updates dependent state. */
     fun toggle(style: Style) {
         if (selection.collapsed) {
             pending = pending + (style to !isActive(style))
@@ -179,10 +187,13 @@ class RichNoteState(initialMarkdown: String = "") {
         apply(doc.setLineStyle(selection.min, selection.max, next), selection)
     }
 
+    /** Toggles whether quote is enabled and updates dependent state. */
     fun toggleQuote() = apply(doc.setLineStyle(selection.min, selection.max, if (isQuote) null else Style.QUOTE), selection)
 
+    /** Reports whether glyph is available in the current context. */
     fun hasGlyph(glyph: String): Boolean = doc.glyphAt(doc.lineStart(selection.min)) == glyph
 
+    /** Toggles whether glyph is enabled and updates dependent state. */
     fun toggleGlyph(glyph: String) {
         val (next, caret) = doc.toggleGlyph(selection.min, selection.max, glyph, selection.start)
         apply(next, TextRange(caret))
@@ -207,6 +218,7 @@ class RichNoteState(initialMarkdown: String = "") {
         apply(next, TextRange(caret))
     }
 
+    /** Toggles whether checkbox is enabled and updates dependent state. */
     fun toggleCheckbox(lineIndex: Int) = apply(doc.toggleCheckbox(lineIndex), selection)
 
     /** The start of the checklist line whose box sits at [offset] — where a tap on the box puts the caret. */
@@ -231,6 +243,7 @@ class RichNoteState(initialMarkdown: String = "") {
         if (i >= 0) { selection = TextRange(i, i + query.length); composition = null }
     }
 
+    /** Provides the replace all result required by the rich note editor component. */
     fun replaceAll(query: String, replacement: String) {
         if (query.isEmpty()) return
         remember()
@@ -281,7 +294,7 @@ class RichNoteState(initialMarkdown: String = "") {
 fun RichNoteEditor(
     state: RichNoteState,
     modifier: Modifier = Modifier,
-    placeholder: String = "Write your note…",
+    placeholder: String = "",
     extraTools: @Composable RowScope.() -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -289,49 +302,65 @@ fun RichNoteEditor(
 
     Column(modifier) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-            Tool(Icons.AutoMirrored.Filled.Undo, "Undo", enabled = state.canUndo) { state.undo() }
-            Tool(Icons.AutoMirrored.Filled.Redo, "Redo", enabled = state.canRedo) { state.redo() }
-            Tool(Icons.Filled.Title, "Heading", active = state.headingLevel > 0) { state.cycleHeading() }
-            Tool(Icons.Filled.FormatBold, "Bold", active = state.isActive(Style.BOLD)) { state.toggle(Style.BOLD) }
-            Tool(Icons.Filled.FormatItalic, "Italic", active = state.isActive(Style.ITALIC)) { state.toggle(Style.ITALIC) }
-            Tool(Icons.Filled.FormatStrikethrough, "Strikethrough", active = state.isActive(Style.STRIKE)) { state.toggle(Style.STRIKE) }
-            Tool(Icons.Filled.Code, "Code", active = state.isActive(Style.CODE)) { state.toggle(Style.CODE) }
-            Tool(Icons.Filled.FormatListBulleted, "Bullet list", active = state.hasGlyph(BULLET)) { state.toggleGlyph(BULLET) }
-            Tool(Icons.Filled.CheckBox, "Checklist", active = state.hasGlyph(TODO) || state.hasGlyph(DONE)) { state.toggleGlyph(TODO) }
-            Tool(Icons.Filled.FormatQuote, "Quote", active = state.isQuote) { state.toggleQuote() }
-            Tool(Icons.Filled.Link, "Link", active = state.linkAt() != null) {
+            Tool(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.notes_undo), enabled = state.canUndo) { state.undo() }
+            Tool(Icons.AutoMirrored.Filled.Redo, stringResource(R.string.notes_redo), enabled = state.canRedo) { state.redo() }
+            Tool(Icons.Filled.Title, stringResource(R.string.notes_heading), active = state.headingLevel > 0) { state.cycleHeading() }
+            Tool(Icons.Filled.FormatBold, stringResource(R.string.notes_bold), active = state.isActive(Style.BOLD)) { state.toggle(Style.BOLD) }
+            Tool(Icons.Filled.FormatItalic, stringResource(R.string.notes_italic), active = state.isActive(Style.ITALIC)) { state.toggle(Style.ITALIC) }
+            Tool(Icons.Filled.FormatStrikethrough, stringResource(R.string.notes_strikethrough), active = state.isActive(Style.STRIKE)) { state.toggle(Style.STRIKE) }
+            Tool(Icons.Filled.Code, stringResource(R.string.notes_code), active = state.isActive(Style.CODE)) { state.toggle(Style.CODE) }
+            Tool(Icons.Filled.FormatListBulleted, stringResource(R.string.notes_bullet_list), active = state.hasGlyph(BULLET)) { state.toggleGlyph(BULLET) }
+            Tool(Icons.Filled.CheckBox, stringResource(R.string.notes_checklist), active = state.hasGlyph(TODO) || state.hasGlyph(DONE)) { state.toggleGlyph(TODO) }
+            Tool(Icons.Filled.FormatQuote, stringResource(R.string.notes_quote), active = state.isQuote) { state.toggleQuote() }
+            Tool(Icons.Filled.Link, stringResource(R.string.notes_link), active = state.linkAt() != null) {
                 val link = state.linkAt()
                 if (link == null && state.selection.collapsed) {
-                    Toast.makeText(context, "Select the text to link first", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, R.string.notes_select_text_to_link, Toast.LENGTH_SHORT).show()
                 } else linkDialog = link?.url ?: ""
             }
             extraTools()
         }
-        RichNoteField(state, placeholder, Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp, bottom = 8.dp))
+        RichNoteField(
+            state,
+            placeholder.ifBlank { stringResource(R.string.notes_write_note) },
+            Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp, bottom = 8.dp)
+        )
     }
 
     linkDialog?.let { initial ->
         var url by remember(initial) { mutableStateOf(initial) }
         AlertDialog(
             onDismissRequest = { linkDialog = null },
-            title = { Text(if (initial.isEmpty()) "Add link" else "Edit link") },
+            title = {
+                Text(stringResource(if (initial.isEmpty()) R.string.notes_add_link else R.string.notes_edit_link))
+            },
             text = {
-                OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("URL") }, singleLine = true)
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text(stringResource(R.string.notes_url)) },
+                    singleLine = true
+                )
             },
             confirmButton = {
-                TextButton(onClick = { linkDialog = null; if (url.isNotBlank()) state.setLink(url.trim()) }) { Text("Save") }
+                TextButton(onClick = { linkDialog = null; if (url.isNotBlank()) state.setLink(url.trim()) }) {
+                    Text(stringResource(R.string.save))
+                }
             },
             dismissButton = {
                 if (initial.isNotEmpty()) {
-                    TextButton(onClick = { linkDialog = null; state.setLink(null) }) { Text("Remove") }
+                    TextButton(onClick = { linkDialog = null; state.setLink(null) }) {
+                        Text(stringResource(R.string.notes_remove_link))
+                    }
                 } else {
-                    TextButton(onClick = { linkDialog = null }) { Text("Cancel") }
+                    TextButton(onClick = { linkDialog = null }) { Text(stringResource(R.string.cancel)) }
                 }
             }
         )
     }
 }
 
+/** Renders the tool UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun Tool(icon: ImageVector, label: String, enabled: Boolean = true, active: Boolean = false, onClick: () -> Unit) {
     IconButton(onClick = onClick, enabled = enabled) {

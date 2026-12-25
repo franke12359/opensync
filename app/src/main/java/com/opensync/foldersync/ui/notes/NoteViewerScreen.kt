@@ -41,11 +41,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.opensync.foldersync.share.ShareUtil
 import com.opensync.foldersync.notes.NoteConverter
+import com.opensync.foldersync.R
 import com.opensync.foldersync.notes.NoteParser
 import com.opensync.foldersync.notes.NoteRequest
 import com.opensync.foldersync.notes.ParsedNote
@@ -54,6 +56,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** Renders the note viewer screen UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoteViewerScreen(onBack: () -> Unit, onEdit: (String) -> Unit = {}) {
@@ -114,6 +117,7 @@ fun NoteViewerScreen(onBack: () -> Unit, onEdit: (String) -> Unit = {}) {
         }
     }
 
+    /** Converts and edit to the representation required by the caller. */
     fun convertAndEdit() {
         val src = file ?: return
         converting = true
@@ -121,10 +125,10 @@ fun NoteViewerScreen(onBack: () -> Unit, onEdit: (String) -> Unit = {}) {
             val md = withContext(Dispatchers.IO) { NoteConverter.toMarkdown(context, src) }
             converting = false
             if (md != null) {
-                Toast.makeText(context, "Converted → ${md.name}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.notes_converted_file, md.name), Toast.LENGTH_SHORT).show()
                 onEdit(md.absolutePath)
             } else {
-                Toast.makeText(context, "Couldn't convert this note", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, R.string.notes_converted_file_failed, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -132,16 +136,18 @@ fun NoteViewerScreen(onBack: () -> Unit, onEdit: (String) -> Unit = {}) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(file?.name ?: "Note", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {
+                    Text(file?.name ?: stringResource(R.string.notes_note_title), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
                 actions = {
                     if (isRaw) {
                         IconButton(onClick = { convertAndEdit() }, enabled = parsed != null && !converting) {
-                            Icon(Icons.Filled.Edit, contentDescription = "Convert to editable note")
+                            Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.notes_convert_to_editable))
                         }
                     }
                     if (file != null) {
@@ -155,20 +161,22 @@ fun NoteViewerScreen(onBack: () -> Unit, onEdit: (String) -> Unit = {}) {
                                     else ShareUtil.shareFiles(context, listOf(file))
                                 }
                             ) {
-                                Icon(Icons.Filled.Share, contentDescription = "Share")
+                                Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.share))
                             }
                             DropdownMenu(expanded = shareMenu, onDismissRequest = { shareMenu = false }) {
                                 DropdownMenuItem(
-                                    text = { Text("Share as text") },
+                                    text = { Text(stringResource(R.string.notes_share_as_text)) },
                                     onClick = { shareMenu = false; shareAsText() }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Share file (${file.extension.lowercase()})") },
+                                    text = {
+                                        Text(stringResource(R.string.notes_share_file, file.extension.lowercase()))
+                                    },
                                     onClick = { shareMenu = false; ShareUtil.shareFiles(context, listOf(file)) }
                                 )
                                 if (exportMarkdown != null) {
                                     DropdownMenuItem(
-                                        text = { Text("Export as PDF, Word…") },
+                                        text = { Text(stringResource(R.string.notes_export_pdf_word)) },
                                         onClick = { shareMenu = false; showExport = true }
                                     )
                                 }
@@ -182,7 +190,7 @@ fun NoteViewerScreen(onBack: () -> Unit, onEdit: (String) -> Unit = {}) {
         Box(Modifier.padding(inner).fillMaxSize()) {
             when {
                 file == null || !file.exists() -> Text(
-                    "File not found",
+                    stringResource(R.string.notes_file_not_found),
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.align(Alignment.Center).padding(16.dp)
                 )
@@ -215,6 +223,7 @@ fun NoteViewerScreen(onBack: () -> Unit, onEdit: (String) -> Unit = {}) {
     }
 }
 
+/** Renders the raw note content UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun RawNoteContent(p: ParsedNote) {
     val listState = rememberLazyListState()
@@ -250,7 +259,7 @@ private fun RawNoteContent(p: ParsedNote) {
         }
         if (p.text.isNotBlank()) {
             if (p.imagePaths.isNotEmpty()) item { HorizontalDivider() }
-            item { Text("Extracted text", style = MaterialTheme.typography.titleSmall) }
+            item { Text(stringResource(R.string.notes_extracted_text), style = MaterialTheme.typography.titleSmall) }
             item {
                 SelectionContainer {
                     Text(p.text, style = MaterialTheme.typography.bodyMedium)
@@ -260,20 +269,22 @@ private fun RawNoteContent(p: ParsedNote) {
     }
 }
 
+/** Renders the text note content UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun TextNoteContent(file: File) {
+    val context = LocalContext.current
     val text by produceState(initialValue = "", file.absolutePath) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val raw = file.readText(Charsets.UTF_8).take(500_000)
                 if (file.extension.equals("rtf", ignoreCase = true)) stripRtf(raw) else raw
-            }.getOrElse { "Could not read this file: ${it.message}" }
+            }.getOrElse { context.getString(R.string.notes_cannot_read_file, it.message.orEmpty()) }
         }
     }
     val scrollState = rememberScrollState()
     SelectionContainer {
         Text(
-            text.ifBlank { "(empty)" },
+            text.ifBlank { stringResource(R.string.notes_empty_text) },
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.fillMaxSize().verticalScrollbar(scrollState).verticalScroll(scrollState).padding(16.dp)
         )

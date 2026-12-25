@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import com.opensync.foldersync.R
 import com.opensync.foldersync.notes.RemoteNotes
 import com.opensync.foldersync.update.AppPrefs
 import java.io.File
@@ -28,7 +29,7 @@ internal object WidgetNotes {
     fun handleRefresh(context: Context, intent: Intent): Boolean {
         if (intent.action != ACTION_REFRESH) return false
         NotesSyncWorker.syncNow(context)
-        Toast.makeText(context, "Syncing notes…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, R.string.notes_widget_syncing, Toast.LENGTH_SHORT).show()
         return true
     }
 

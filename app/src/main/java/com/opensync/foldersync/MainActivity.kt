@@ -4,9 +4,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -23,7 +23,8 @@ import com.opensync.foldersync.ui.AppRoot
 import com.opensync.foldersync.ui.theme.OpenSyncTheme
 import java.io.File
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
+    /** Initializes the component and restores state provided by the Android lifecycle. */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge() // draw behind transparent system bars (nav bar shows content through it)
@@ -37,12 +38,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Handles the new intent callback and updates the associated component state. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
     }
 
+    /** Handles intent and applies its associated action. */
     private fun handleIntent(intent: Intent?) {
         when (intent?.action) {
             Intent.ACTION_SEND -> {
@@ -76,6 +79,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Resolves the requested value using the active configuration. */
     private fun resolve(uri: Uri): SharedItem {
         var name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
         runCatching {

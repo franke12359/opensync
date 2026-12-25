@@ -44,6 +44,7 @@ data class Account(
     val domain: String = "",
     @ColumnInfo(defaultValue = "''") val sshHostKeyFingerprint: String = ""
 ) {
+    /** Returns the default HTTP or HTTPS port selected by this endpoint's scheme. */
     fun defaultPort(): Int = when (type) {
         AccountType.FTP, AccountType.FTPS -> 21
         AccountType.SFTP -> 22
@@ -59,21 +60,27 @@ data class Account(
 
 @Dao
 interface AccountDao {
+    /** Observes all and exposes changes to the caller. */
     @Query("SELECT * FROM accounts ORDER BY name COLLATE NOCASE")
     fun observeAll(): Flow<List<Account>>
 
+    /** Returns the requested all from the current data source. */
     @Query("SELECT * FROM accounts ORDER BY name COLLATE NOCASE")
     suspend fun getAll(): List<Account>
 
+    /** Returns the requested by id from the current data source. */
     @Query("SELECT * FROM accounts WHERE id = :id")
     suspend fun getById(id: Long): Account?
 
+    /** Adds the value to the data store. */
     @Insert
     suspend fun insert(account: Account): Long
 
+    /** Updates the value and publishes the resulting state. */
     @Update
     suspend fun update(account: Account)
 
+    /** Deletes the item from the selected storage. */
     @Delete
     suspend fun delete(account: Account)
 }

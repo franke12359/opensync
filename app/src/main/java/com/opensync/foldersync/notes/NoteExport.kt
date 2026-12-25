@@ -47,6 +47,7 @@ sealed interface Block {
     data object Blank : Block
 }
 
+/** Concatenates run text without including its styling or link metadata. */
 fun List<Run>.plain(): String = joinToString("") { it.text }
 
 object NoteExport {
@@ -143,16 +144,19 @@ object NoteExport {
         return runs
     }
 
+    /** Returns the Markdown heading level for a valid 1–6 hash prefix, or zero otherwise. */
     private fun headingLevel(line: String): Int {
         val n = line.takeWhile { it == '#' }.length
         return if (n in 1..6 && line.length > n && line[n] == ' ') n else 0
     }
 
+    /** Recognizes a pipe-delimited Markdown table row. */
     private fun isTableRow(line: String): Boolean {
         val t = line.trim()
         return t.startsWith("|") && t.count { it == '|' } >= 2
     }
 
+    /** Reports whether table separator holds in the current context. */
     private fun isTableSeparator(line: String): Boolean {
         val t = line.trim()
         if (!t.startsWith("|")) return false
@@ -162,6 +166,7 @@ object NoteExport {
         }
     }
 
+    /** Splits a Markdown table row into trimmed cells, ignoring optional outer pipes. */
     private fun parseRow(line: String): List<String> {
         var t = line.trim()
         if (t.startsWith("|")) t = t.substring(1)
@@ -177,6 +182,7 @@ object NoteExport {
         return baseDir?.let { File(it, clean) }?.takeIf { it.isFile }
     }
 
+    /** Replaces filesystem-invalid characters and limits the title length for an exported filename. */
     fun safeFileName(title: String): String =
         title.trim().ifBlank { "Note" }.replace(Regex("[/\\\\:*?\"<>|\\p{Cntrl}]"), "_").take(120)
 
@@ -184,6 +190,7 @@ object NoteExport {
 
     fun toPlainText(blocks: List<Block>): String {
         val sb = StringBuilder()
+        /** Flattens styled runs into plain text, appending distinct link URLs in parentheses. */
         fun runs(r: List<Run>) = r.joinToString("") { run ->
             val url = run.link
             if (url != null && url.isNotBlank() && url != run.text) "${run.text} ($url)" else run.text
@@ -208,6 +215,7 @@ object NoteExport {
                     val all = listOf(b.header.map { runs(it) }) + b.rows.map { r -> r.map { runs(it) } }
                     val cols = all.maxOf { it.size }
                     val widths = (0 until cols).map { c -> all.maxOf { it.getOrElse(c) { "" }.length } }
+                    /** Renders table cells at the computed column widths, marking header cells when requested. */
                     fun row(cells: List<String>) = (0 until cols)
                         .joinToString(" | ") { c -> cells.getOrElse(c) { "" }.padEnd(widths[c]) }.trimEnd()
                     sb.append(row(all[0])).append('\n')
@@ -250,6 +258,7 @@ object NoteExport {
         ).append("\n</head>\n<body>\n")
 
         var list: String? = null   // the list tag we're inside: ul, ul.todo or ol
+        /** Closes the previous list when needed and opens the requested HTML list element. */
         fun openList(kind: String) {
             if (list == kind) return
             closeList(sb, list)
@@ -306,10 +315,12 @@ object NoteExport {
         return sb.toString()
     }
 
+    /** Closes list and releases associated resources. */
     private fun closeList(sb: StringBuilder, kind: String?) {
         when (kind) { null -> Unit; "ol" -> sb.append("</ol>\n"); else -> sb.append("</ul>\n") }
     }
 
+    /** Converts styled runs to HTML, escaping text and preserving supported styles and links. */
     private fun htmlRuns(runs: List<Run>): String = buildString {
         for (r in runs) {
             var s = esc(r.text)
@@ -322,8 +333,10 @@ object NoteExport {
         }
     }
 
+    /** Escapes characters with special meaning in HTML text and attribute values. */
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
+    /** Maps a supported image filename extension to its MIME type. */
     private fun imageMime(f: File): String? = when (f.extension.lowercase()) {
         "png" -> "image/png"
         "jpg", "jpeg" -> "image/jpeg"
@@ -336,6 +349,7 @@ object NoteExport {
 
     private const val MAX_EMBED = 12L * 1024 * 1024
 
+    /** Embeds a supported image as a data URI, returning null when it exceeds the size limit. */
     private fun dataUri(f: File): String? {
         val mime = imageMime(f) ?: return null
         if (f.length() > MAX_EMBED) return null
@@ -355,6 +369,7 @@ object NoteExport {
         var picId = 1
         val body = StringBuilder()
 
+        /** Builds WordprocessingML run properties for the run's styles and optional hyperlink. */
         fun rPr(r: Run, link: Boolean): String {
             val p = StringBuilder()
             if (r.code) p.append("<w:rFonts w:ascii=\"Consolas\" w:hAnsi=\"Consolas\" w:cs=\"Consolas\"/>")
@@ -365,7 +380,9 @@ object NoteExport {
             if (r.code) p.append("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"EFEFF3\"/>")
             return if (p.isEmpty()) "" else "<w:rPr>$p</w:rPr>"
         }
+        /** Wraps text in a WordprocessingML run while preserving spaces. */
         fun textRun(text: String, props: String) = "<w:r>$props<w:t xml:space=\"preserve\">${xml(text)}</w:t></w:r>"
+        /** Serializes styled runs and registers external hyperlink relationships as needed. */
         fun runs(rs: List<Run>): String = buildString {
             for (r in rs) {
                 val url = r.link
@@ -376,6 +393,7 @@ object NoteExport {
                 } else append(textRun(r.text, rPr(r, url != null)))
             }
         }
+        /** Appends a WordprocessingML paragraph with optional paragraph properties. */
         fun para(pPr: String, content: String) { body.append("<w:p>").append(if (pPr.isEmpty()) "" else "<w:pPr>$pPr</w:pPr>").append(content).append("</w:p>") }
         val hang = "<w:ind w:left=\"360\" w:hanging=\"360\"/>"
         val maxWidthEmu = 5_486_400L   // 6 inches: fits inside either page's margins
@@ -444,6 +462,7 @@ object NoteExport {
                     body.append("</w:tblBorders><w:tblCellMar><w:left w:w=\"100\" w:type=\"dxa\"/><w:right w:w=\"100\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr><w:tblGrid>")
                     repeat(cols) { body.append("<w:gridCol w:w=\"$w\"/>") }
                     body.append("</w:tblGrid>")
+                    /** Writes one table row, using header styling and padding missing cells when needed. */
                     fun row(cells: List<List<Run>>, header: Boolean) {
                         body.append("<w:tr>").append(if (header) "<w:trPr><w:tblHeader/></w:trPr>" else "")
                         for (c in 0 until cols) {
@@ -488,6 +507,7 @@ object NoteExport {
 
         val bos = ByteArrayOutputStream()
         ZipOutputStream(bos).use { zip ->
+            /** Adds one named part to the DOCX ZIP archive. */
             fun put(name: String, bytes: ByteArray) { zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry() }
             put("[Content_Types].xml", contentTypes.toByteArray())
             put("_rels/.rels", rootRels.toByteArray())
@@ -536,6 +556,7 @@ object NoteExport {
         return sb.toString()
     }
 
+    /** Identifies PNG, JPEG, or GIF from its leading signature bytes. */
     private fun sniff(b: ByteArray): String? = when {
         b.size > 8 && b[0] == 0x89.toByte() && b[1] == 'P'.code.toByte() && b[2] == 'N'.code.toByte() -> "png"
         b.size > 3 && b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte() -> "jpeg"
@@ -545,8 +566,11 @@ object NoteExport {
 
     /** Pixel width and height read from a PNG, JPEG or GIF header — no image decoder needed. */
     internal fun imageSize(b: ByteArray): Pair<Int, Int>? {
+        /** Reads an unsigned byte at [i], returning its value in the range 0–255. */
         fun u8(i: Int) = b[i].toInt() and 0xFF
+        /** Reads a two-byte big-endian integer at [i]. */
         fun be16(i: Int) = (u8(i) shl 8) or u8(i + 1)
+        /** Reads a four-byte big-endian integer at [i]. */
         fun be32(i: Int) = (be16(i) shl 16) or be16(i + 2)
         return when (sniff(b)) {
             "png" -> if (b.size >= 24) be32(16) to be32(20) else null

@@ -16,15 +16,18 @@ import com.opensync.foldersync.TextEditorActivity
 /** Home-screen widget listing recent notes; resizable (see res/xml/notes_widget_info.xml). */
 class NotesWidgetProvider : AppWidgetProvider() {
 
+    /** Handles the receive callback and updates the associated component state. */
     override fun onReceive(context: Context, intent: Intent) {
         if (!WidgetNotes.handleRefresh(context, intent)) super.onReceive(context, intent)
     }
 
+    /** Handles the update callback and updates the associated component state. */
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         for (id in ids) updateWidget(context, manager, id)
         NotesSyncWorker.reschedule(context)
     }
 
+    /** Handles the disabled callback and updates the associated component state. */
     override fun onDisabled(context: Context) = NotesSyncWorker.reschedule(context)
 
     companion object {
@@ -37,6 +40,7 @@ class NotesWidgetProvider : AppWidgetProvider() {
             for (id in ids) updateWidget(context, manager, id)
         }
 
+        /** Updates widget and publishes the resulting state. */
         private fun updateWidget(context: Context, manager: AppWidgetManager, id: Int) {
             val views = RemoteViews(context.packageName, R.layout.widget_notes)
 

@@ -164,11 +164,13 @@ private fun headingLevel(line: String): Int {
 internal fun isHorizontalRule(trimmed: String): Boolean =
     trimmed.length >= 3 && trimmed.all { it == '-' }
 
+/** Renders the is table row UI from its current state and forwards user actions to the relevant callbacks. */
 private fun isTableRow(line: String): Boolean {
     val t = line.trim()
     return t.startsWith("|") && t.count { it == '|' } >= 2
 }
 
+/** Reports whether table separator holds in the current context. */
 private fun isTableSeparator(line: String): Boolean {
     val t = line.trim()
     if (!t.startsWith("|")) return false
@@ -178,6 +180,7 @@ private fun isTableSeparator(line: String): Boolean {
     }
 }
 
+/** Renders the parse row UI from its current state and forwards user actions to the relevant callbacks. */
 private fun parseRow(line: String): List<String> {
     var t = line.trim()
     if (t.startsWith("|")) t = t.substring(1)
@@ -185,6 +188,7 @@ private fun parseRow(line: String): List<String> {
     return t.split("|").map { it.trim() }
 }
 
+/** Renders the code block UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun CodeBlock(text: String) {
     Surface(
@@ -200,6 +204,7 @@ private fun CodeBlock(text: String) {
     }
 }
 
+/** Renders the markdown table UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun MarkdownTable(header: List<String>, rows: List<List<String>>) {
     val cols = maxOf(header.size, rows.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
@@ -210,6 +215,7 @@ private fun MarkdownTable(header: List<String>, rows: List<List<String>>) {
     }
 }
 
+/** Renders the table row view UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun TableRowView(cells: List<String>, cols: Int, border: Color, isHeader: Boolean) {
     Row(Modifier.fillMaxWidth()) {
@@ -223,6 +229,7 @@ private fun TableRowView(cells: List<String>, cols: Int, border: Color, isHeader
     }
 }
 
+/** Resolves image using the active configuration. */
 private fun resolveImage(baseDir: File?, path: String): Any {
     val f = File(path)
     if (f.isAbsolute && f.exists()) return f

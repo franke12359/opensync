@@ -64,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.stringResource
 import com.opensync.foldersync.ui.common.verticalScrollbar
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,6 +75,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.opensync.foldersync.Graph
+import com.opensync.foldersync.R
 import com.opensync.foldersync.MediaViewActivity
 import com.opensync.foldersync.TextEditorActivity
 import com.opensync.foldersync.vault.VaultEntry
@@ -105,6 +107,7 @@ class VaultViewModel : ViewModel() {
 
     init { refresh() }
 
+    /** Reloads the current view from its backing data source. */
     fun refresh() {
         val unlocked = VaultManager.isUnlocked
         val dir = _state.value.currentDir
@@ -123,12 +126,14 @@ class VaultViewModel : ViewModel() {
         }
     }
 
+    /** Opens folder in the current workflow. */
     fun openFolder(name: String) {
         val dir = _state.value.currentDir
         _state.update { it.copy(currentDir = if (dir.isEmpty()) name else "$dir/$name") }
         refresh()
     }
 
+    /** Navigates to the parent directory without leaving the selected root. */
     fun up() {
         val dir = _state.value.currentDir
         if (dir.isEmpty()) return
@@ -136,21 +141,25 @@ class VaultViewModel : ViewModel() {
         refresh()
     }
 
+    /** Creates the requested value from the supplied inputs. */
     fun create(password: String) = io { VaultManager.create(password.toCharArray()) }
 
+    /** Provides the unlock result required by the vault screen component. */
     fun unlock(password: String) = viewModelScope.launch {
         _state.update { it.copy(busy = true, error = null) }
         val ok = withContext(Dispatchers.IO) { VaultManager.unlock(password.toCharArray()) }
-        _state.update { it.copy(busy = false, error = if (ok) null else "Wrong passphrase") }
+        _state.update { it.copy(busy = false, error = if (ok) null else Graph.appContext.getString(R.string.wrong_passphrase)) }
         refresh()
     }
 
+    /** Provides the lock result required by the vault screen component. */
     fun lock() {
         VaultManager.lock()
         _state.update { it.copy(currentDir = "") }
         refresh()
     }
 
+    /** Imports the data from the supplied source. */
     fun import(uris: List<Uri>) = viewModelScope.launch {
         val dir = _state.value.currentDir
         _state.update { it.copy(busy = true, error = null) }
@@ -159,34 +168,42 @@ class VaultViewModel : ViewModel() {
         }
         val err = outcome.exceptionOrNull()?.message
             ?: outcome.getOrNull()?.takeIf { it > 0 }
-                ?.let { "Moved to vault, but couldn't delete $it original(s) — remove them manually." }
+                ?.let { Graph.appContext.getString(R.string.vault_originals_not_deleted, it) }
         _state.update { it.copy(busy = false, error = err) }
         refresh()
     }
 
+    /** Creates a folder in the current context. */
     fun newFolder(name: String) = io { VaultManager.createFolder(_state.value.currentDir, name) }
 
+    /** Deletes folder from the selected storage. */
     fun deleteFolder(name: String) = io {
         val dir = _state.value.currentDir
         VaultManager.deleteFolder(if (dir.isEmpty()) name else "$dir/$name")
     }
 
+    /** Deletes the item from the selected storage. */
     fun delete(entry: VaultEntry) = io { VaultManager.deleteEntry(entry) }
 
+    /** Exports the data to the requested destination. */
     fun export(entry: VaultEntry, dest: Uri) = io {
         Graph.appContext.contentResolver.openOutputStream(dest)?.use { VaultManager.exportTo(entry, it) }
-            ?: error("Could not write to that location")
+            ?: error(Graph.appContext.getString(R.string.could_not_write_location))
     }
 
+    /** Provides the change password result required by the vault screen component. */
     fun changePassword(current: String, new: String) = viewModelScope.launch {
         _state.update { it.copy(busy = true, error = null) }
         val ok = withContext(Dispatchers.IO) {
             runCatching { VaultManager.changePassword(current.toCharArray(), new.toCharArray()) }.getOrDefault(false)
         }
-        _state.update { it.copy(busy = false, error = if (ok) "Passphrase changed" else "Current passphrase is wrong") }
+        _state.update { it.copy(busy = false, error = Graph.appContext.getString(
+            if (ok) R.string.passphrase_changed else R.string.current_passphrase_wrong
+        )) }
         refresh()
     }
 
+    /** Provides the io result required by the vault screen component. */
     private fun io(block: suspend () -> Unit) = viewModelScope.launch {
         _state.update { it.copy(busy = true, error = null) }
         val err = withContext(Dispatchers.IO) { runCatching { block() }.exceptionOrNull() }
@@ -194,9 +211,11 @@ class VaultViewModel : ViewModel() {
         refresh()
     }
 
+    /** Clears error from the current state. */
     fun clearError() = _state.update { it.copy(error = null) }
 }
 
+/** Renders the vault screen UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VaultScreen(
@@ -244,33 +263,33 @@ fun VaultScreen(
             TopAppBar(
                 title = {
                     Text(
-                        if (state.unlocked && !state.atRoot) state.currentDir else "Vault",
+                        if (state.unlocked && !state.atRoot) state.currentDir else stringResource(R.string.vault_title),
                         maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 },
                 navigationIcon = {
                     if (state.unlocked && !state.atRoot) {
                         IconButton(onClick = { vm.up() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Up")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.up))
                         }
                     } else {
-                        IconButton(onClick = openDrawer) { Icon(Icons.Filled.Menu, contentDescription = "Menu") }
+                        IconButton(onClick = openDrawer) { Icon(Icons.Filled.Menu, contentDescription = stringResource(R.string.menu)) }
                     }
                 },
                 actions = {
                     if (state.unlocked) {
-                        IconButton(onClick = { vm.lock() }) { Icon(Icons.Filled.Lock, contentDescription = "Lock") }
+                        IconButton(onClick = { vm.lock() }) { Icon(Icons.Filled.Lock, contentDescription = stringResource(R.string.lock)) }
                         Box {
                             IconButton(onClick = { overflowOpen = true }) {
-                                Icon(Icons.Filled.MoreVert, contentDescription = "More")
+                                Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more))
                             }
                             DropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
                                 DropdownMenuItem(
-                                    text = { Text("New folder") },
+                                    text = { Text(stringResource(R.string.new_folder)) },
                                     onClick = { overflowOpen = false; showNewFolder = true }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Change passphrase") },
+                                    text = { Text(stringResource(R.string.change_passphrase)) },
                                     onClick = { overflowOpen = false; showChangePw = true }
                                 )
                             }
@@ -283,7 +302,7 @@ fun VaultScreen(
             if (state.unlocked) {
                 FloatingActionButton(onClick = {
                     importLauncher.launch(arrayOf("*/*"))
-                }) { Icon(Icons.Filled.Add, contentDescription = "Add files") }
+                }) { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_files)) }
             }
         }
     ) { inner ->
@@ -293,9 +312,8 @@ fun VaultScreen(
                 !state.unlocked -> UnlockVault(Modifier.align(Alignment.Center), state.busy) { vm.unlock(it) }
                 state.isEmpty -> Text(
                     if (state.atRoot)
-                        "Vault is empty.\nTap + to move files in — they're encrypted here and " +
-                            "removed from their original location.\nUse the ⋮ menu to make folders."
-                    else "This folder is empty.\nTap + to move files in.",
+                        stringResource(R.string.vault_empty_root)
+                    else stringResource(R.string.vault_empty_folder),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.Center).padding(24.dp)
@@ -315,8 +333,8 @@ fun VaultScreen(
 
     if (showNewFolder) {
         VaultTextDialog(
-            title = "New folder",
-            confirmLabel = "Create",
+            title = stringResource(R.string.new_folder),
+            confirmLabel = stringResource(R.string.create),
             onDismiss = { showNewFolder = false },
             onConfirm = { name -> vm.newFolder(name); showNewFolder = false }
         )
@@ -329,55 +347,57 @@ fun VaultScreen(
     }
 }
 
+/** Renders the create vault UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun CreateVault(modifier: Modifier, onCreate: (String) -> Unit) {
     var pw by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     val valid = pw.length >= 6 && pw == confirm
     Column(modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Create your vault", style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.create_your_vault), style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Pick a passphrase (6+ characters). It encrypts your files and is never stored — " +
-                "if you forget it, the files cannot be recovered.",
+            stringResource(R.string.vault_passphrase_help),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         OutlinedTextField(
-            value = pw, onValueChange = { pw = it }, label = { Text("Passphrase") },
+            value = pw, onValueChange = { pw = it }, label = { Text(stringResource(R.string.passphrase)) },
             singleLine = true, visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
             modifier = Modifier.fillMaxWidth()
         )
         OutlinedTextField(
-            value = confirm, onValueChange = { confirm = it }, label = { Text("Confirm passphrase") },
+            value = confirm, onValueChange = { confirm = it }, label = { Text(stringResource(R.string.confirm_passphrase)) },
             singleLine = true, visualTransformation = PasswordVisualTransformation(),
             isError = confirm.isNotEmpty() && confirm != pw,
             modifier = Modifier.fillMaxWidth()
         )
         Button(onClick = { onCreate(pw) }, enabled = valid, modifier = Modifier.fillMaxWidth()) {
-            Text("Create vault")
+            Text(stringResource(R.string.create_vault))
         }
     }
 }
 
+/** Renders the unlock vault UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun UnlockVault(modifier: Modifier, busy: Boolean, onUnlock: (String) -> Unit) {
     var pw by remember { mutableStateOf("") }
     Column(modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.align(Alignment.CenterHorizontally))
-        Text("Vault is locked", style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.vault_locked), style = MaterialTheme.typography.headlineSmall)
         OutlinedTextField(
-            value = pw, onValueChange = { pw = it }, label = { Text("Passphrase") },
+            value = pw, onValueChange = { pw = it }, label = { Text(stringResource(R.string.passphrase)) },
             singleLine = true, visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
             modifier = Modifier.fillMaxWidth()
         )
         Button(onClick = { onUnlock(pw) }, enabled = pw.isNotEmpty() && !busy, modifier = Modifier.fillMaxWidth()) {
-            Text("Unlock")
+            Text(stringResource(R.string.unlock))
         }
     }
 }
 
+/** Renders the vault browser UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun VaultBrowser(
@@ -418,7 +438,7 @@ private fun VaultBrowser(
                     Text(folder, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyLarge)
                     IconButton(onClick = { deleteFolderFor = folder }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Delete folder")
+                        Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.delete_folder_accessibility))
                     }
                 }
             }
@@ -443,10 +463,10 @@ private fun VaultBrowser(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(onClick = { exportFor = entry; exportLauncher.launch(entry.name) }) {
-                        Icon(Icons.Filled.Save, contentDescription = "Export")
+                        Icon(Icons.Filled.Save, contentDescription = stringResource(R.string.export))
                     }
                     IconButton(onClick = { deleteFor = entry }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Delete")
+                        Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.delete))
                     }
                 }
             }
@@ -456,19 +476,19 @@ private fun VaultBrowser(
     deleteFor?.let { entry ->
         AlertDialog(
             onDismissRequest = { deleteFor = null },
-            title = { Text("Remove from vault?") },
-            text = { Text("“${entry.name}” will be permanently deleted from the vault.") },
-            confirmButton = { TextButton(onClick = { onDelete(entry); deleteFor = null }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { deleteFor = null }) { Text("Cancel") } }
+            title = { Text(stringResource(R.string.remove_from_vault)) },
+            text = { Text(stringResource(R.string.vault_delete_entry, entry.name)) },
+            confirmButton = { TextButton(onClick = { onDelete(entry); deleteFor = null }) { Text(stringResource(R.string.delete)) } },
+            dismissButton = { TextButton(onClick = { deleteFor = null }) { Text(stringResource(R.string.cancel)) } }
         )
     }
     deleteFolderFor?.let { folder ->
         AlertDialog(
             onDismissRequest = { deleteFolderFor = null },
-            title = { Text("Delete folder?") },
-            text = { Text("“$folder” and everything inside it will be permanently deleted.") },
-            confirmButton = { TextButton(onClick = { onDeleteFolder(folder); deleteFolderFor = null }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { deleteFolderFor = null }) { Text("Cancel") } }
+            title = { Text(stringResource(R.string.delete_folder_confirm)) },
+            text = { Text(stringResource(R.string.vault_delete_folder, folder)) },
+            confirmButton = { TextButton(onClick = { onDeleteFolder(folder); deleteFolderFor = null }) { Text(stringResource(R.string.delete)) } },
+            dismissButton = { TextButton(onClick = { deleteFolderFor = null }) { Text(stringResource(R.string.cancel)) } }
         )
     }
     menuFor?.let { entry ->
@@ -477,17 +497,18 @@ private fun VaultBrowser(
             title = { Text(entry.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             text = { Text(formatSize(entry.size)) },
             confirmButton = {
-                TextButton(onClick = { menuFor = null; onOpen(entry) }) { Text("Open") }
+                TextButton(onClick = { menuFor = null; onOpen(entry) }) { Text(stringResource(R.string.open)) }
             },
             dismissButton = {
                 TextButton(onClick = { val e = entry; menuFor = null; exportFor = e; exportLauncher.launch(e.name) }) {
-                    Text("Export")
+                    Text(stringResource(R.string.export))
                 }
             }
         )
     }
 }
 
+/** Renders the vault text dialog UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun VaultTextDialog(
     title: String,
@@ -510,10 +531,11 @@ private fun VaultTextDialog(
                 Text(confirmLabel)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
 }
 
+/** Renders the change password dialog UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun ChangePasswordDialog(onDismiss: () -> Unit, onSubmit: (String, String) -> Unit) {
     var current by remember { mutableStateOf("") }
@@ -522,29 +544,29 @@ private fun ChangePasswordDialog(onDismiss: () -> Unit, onSubmit: (String, Strin
     val valid = current.isNotEmpty() && newPw.length >= 6 && newPw == confirm
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Change passphrase") },
+        title = { Text(stringResource(R.string.change_passphrase)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    value = current, onValueChange = { current = it }, label = { Text("Current passphrase") },
+                    value = current, onValueChange = { current = it }, label = { Text(stringResource(R.string.current_passphrase)) },
                     singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
-                    value = newPw, onValueChange = { newPw = it }, label = { Text("New passphrase (6+)") },
+                    value = newPw, onValueChange = { newPw = it }, label = { Text(stringResource(R.string.new_passphrase_min)) },
                     singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
-                    value = confirm, onValueChange = { confirm = it }, label = { Text("Confirm new passphrase") },
+                    value = confirm, onValueChange = { confirm = it }, label = { Text(stringResource(R.string.confirm_new_passphrase)) },
                     singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     isError = confirm.isNotEmpty() && confirm != newPw,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onSubmit(current, newPw) }, enabled = valid) { Text("Change") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        confirmButton = { TextButton(onClick = { onSubmit(current, newPw) }, enabled = valid) { Text(stringResource(R.string.change)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
 }
 
@@ -559,7 +581,7 @@ private fun openEntry(
         val file = try {
             withContext(Dispatchers.IO) { VaultManager.decryptToCache(entry) }
         } catch (e: Exception) {
-            Toast.makeText(context, "Couldn't open: ${e.message}", Toast.LENGTH_LONG).show(); return@launch
+            Toast.makeText(context, context.getString(R.string.could_not_open_reason, e.message.orEmpty()), Toast.LENGTH_LONG).show(); return@launch
         }
         val mime = entry.mime
         val name = entry.name.lowercase()
@@ -574,6 +596,7 @@ private fun openEntry(
     }
 }
 
+/** Opens with system in the current workflow. */
 private fun openWithSystem(context: android.content.Context, file: File) {
     try {
         val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -584,10 +607,11 @@ private fun openWithSystem(context: android.content.Context, file: File) {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         })
     } catch (e: Exception) {
-        Toast.makeText(context, "No app can open this file", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, context.getString(R.string.no_app_open_file), Toast.LENGTH_SHORT).show()
     }
 }
 
+/** Provides the icon for result required by the vault screen component. */
 private fun iconFor(entry: VaultEntry) = when {
     entry.mime.startsWith("image/") -> Icons.Filled.Image
     entry.mime.startsWith("video/") -> Icons.Filled.Movie
@@ -595,6 +619,7 @@ private fun iconFor(entry: VaultEntry) = when {
     else -> Icons.Filled.Description
 }
 
+/** Formats size for display or transport. */
 private fun formatSize(bytes: Long): String = when {
     bytes >= 1_000_000_000 -> "%.1f GB".format(bytes / 1_000_000_000.0)
     bytes >= 1_000_000 -> "%.1f MB".format(bytes / 1_000_000.0)

@@ -18,6 +18,7 @@ enum class Style(val inline: Boolean) {
     val headingLevel: Int get() = if (ordinal in H1.ordinal..H6.ordinal) ordinal - H1.ordinal + 1 else 0
 
     companion object {
+        /** Produces heading for the note document workflow. */
         fun heading(level: Int): Style = entries[H1.ordinal + level.coerceIn(1, 6) - 1]
     }
 }
@@ -35,13 +36,17 @@ const val DONE = "☑ "
 class NoteDocument(val text: String, spans: List<Span> = emptyList()) {
     val spans: List<Span> = normalize(text, spans)
 
+    /** Compares this value with another object according to the type's equality contract. */
     override fun equals(other: Any?) = other is NoteDocument && other.text == text && other.spans == spans
+    /** Returns a hash value consistent with this type's equality contract. */
     override fun hashCode() = text.hashCode() * 31 + spans.hashCode()
+    /** Returns a readable representation of this value for diagnostics. */
     override fun toString() = "NoteDocument(${text.length} chars, ${spans.size} spans)"
 
     // ---------------------------------------------------------------- lines
 
     fun lineStart(offset: Int): Int = text.lastIndexOf('\n', offset.coerceIn(0, text.length) - 1) + 1
+    /** Produces line end for the note document workflow. */
     fun lineEnd(offset: Int): Int = text.indexOf('\n', offset.coerceIn(0, text.length)).let { if (it < 0) text.length else it }
 
     /** Starts of every line touched by `[from, to]`. */
@@ -58,6 +63,7 @@ class NoteDocument(val text: String, spans: List<Span> = emptyList()) {
         return out
     }
 
+    /** Provides the line style result required by the note document component. */
     fun lineStyle(lineStart: Int): Span? = spans.firstOrNull { !it.style.inline && it.start == lineStart }
 
     /** The list glyph (with its space) a line starts with, if any. A bare glyph is just a character. */
@@ -229,6 +235,7 @@ class NoteDocument(val text: String, spans: List<Span> = emptyList()) {
         return sb.toString()
     }
 
+    /** Provides the serialize line result required by the note document component. */
     private fun serializeLine(ls: Int, le: Int, sb: StringBuilder) {
         val style = lineStyle(ls)?.style
         if (style != null) sb.append(if (style == Style.QUOTE) "> " else "#".repeat(style.headingLevel) + " ")
@@ -252,6 +259,7 @@ class NoteDocument(val text: String, spans: List<Span> = emptyList()) {
         sb.append(body)
     }
 
+    /** Provides the serialize inline result required by the note document component. */
     private fun serializeInline(from: Int, to: Int, sb: StringBuilder) {
         if (from >= to) return
         // Each character's styles, with emphasis pulled in off surrounding whitespace (a marker
@@ -333,6 +341,7 @@ class NoteDocument(val text: String, spans: List<Span> = emptyList()) {
         val le = lineEnd(i)
         val prev = if (i > lineStart(i)) text[i - 1] else null
         val next = if (i + 1 < le) text[i + 1] else null
+        /** Produces non space for the note document workflow. */
         fun nonSpace(ch: Char?) = ch != null && !ch.isWhitespace()
         return when (c) {
             '\\' -> next != null && isPunct(next)
@@ -365,6 +374,7 @@ class NoteDocument(val text: String, spans: List<Span> = emptyList()) {
         else -> ""
     }
 
+    /** Closes marker and releases associated resources. */
     private fun closeMarker(s: Span, fences: Map<Span, String>): String = when (s.style) {
         Style.LINK -> "](${s.url.orEmpty()})"
         Style.CODE -> fences[s]?.reversed() ?: "`"
@@ -375,6 +385,7 @@ class NoteDocument(val text: String, spans: List<Span> = emptyList()) {
         private val ORDER = listOf(Style.LINK, Style.CODE, Style.BOLD, Style.ITALIC, Style.STRIKE)
         private val MARKERS = listOf("**", "__", "~~", "*", "_")
 
+        /** Reports whether punct holds in the current context. */
         internal fun isPunct(c: Char): Boolean = c in "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 
         /**
@@ -454,6 +465,7 @@ class NoteDocument(val text: String, spans: List<Span> = emptyList()) {
             return NoteDocument(out.toString(), spans)
         }
 
+        /** Provides the style of result required by the note document component. */
         private fun styleOf(marker: String) = when (marker) {
             "**", "__" -> Style.BOLD
             "~~" -> Style.STRIKE
@@ -469,6 +481,7 @@ class NoteDocument(val text: String, spans: List<Span> = emptyList()) {
             val spans = ArrayList<Span>()
             val open = ArrayList<Opener>()
 
+            /** Provides the run end result required by the note document component. */
             fun runEnd(at: Int): Int { var j = at; while (j < s.length && s[j] == s[at]) j++; return j }
             /**
              * Can the run at [at] close an opener whose run was [openerRun] long? CommonMark's

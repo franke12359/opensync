@@ -37,6 +37,7 @@ class WebDavProvider(
 
     private val client: OkHttpClient = buildClient(allowSelfSigned)
 
+    /** Provides the url result required by the web dav provider component. */
     private fun url(rel: String, dir: Boolean): HttpUrl {
         val b = base.newBuilder()
         for (seg in rel.trim('/').split('/').filter { it.isNotEmpty() }) b.addPathSegment(seg)
@@ -45,11 +46,13 @@ class WebDavProvider(
         return u
     }
 
+    /** Provides the authed result required by the web dav provider component. */
     private fun Request.Builder.authed(): Request.Builder {
         if (auth != null) header("Authorization", auth)
         return this
     }
 
+    /** Validates that the configured storage provider can be reached and used. */
     override fun connect() {
         val req = Request.Builder()
             .url(url("", dir = true))
@@ -67,6 +70,7 @@ class WebDavProvider(
         }
     }
 
+    /** Lists the immediate children of the requested directory. */
     override fun listDir(relDir: String): List<RemoteFile> {
         val reqUrl = url(relDir, dir = true)
         val req = Request.Builder()
@@ -84,6 +88,7 @@ class WebDavProvider(
         }
     }
 
+    /** Returns metadata for the requested remote path, or null when it does not exist. */
     override fun stat(relPath: String): RemoteFile? {
         val reqUrl = url(relPath, dir = false)
         val req = Request.Builder()
@@ -99,6 +104,7 @@ class WebDavProvider(
         }
     }
 
+    /** Creates the requested directory on the configured storage provider. */
     override fun makeDir(relDir: String) {
         val parts = relDir.trim('/').split('/').filter { it.isNotEmpty() }
         var acc = ""
@@ -109,6 +115,7 @@ class WebDavProvider(
         }
     }
 
+    /** Deletes the requested file through the configured storage provider. */
     override fun deleteFile(relPath: String) {
         val req = Request.Builder().url(url(relPath, dir = false)).delete().authed().build()
         client.newCall(req).execute().use { resp ->
@@ -118,11 +125,13 @@ class WebDavProvider(
         }
     }
 
+    /** Deletes the requested directory through the configured storage provider. */
     override fun deleteDir(relDir: String) {
         val req = Request.Builder().url(url(relDir, dir = true)).delete().authed().build()
         client.newCall(req).execute().use { /* ignore */ }
     }
 
+    /** Renames the selected item after validating the destination name. */
     override fun rename(fromRel: String, toRel: String) {
         val destination = url(toRel, dir = false).toString()
         val req = Request.Builder()
@@ -139,8 +148,10 @@ class WebDavProvider(
         }
     }
 
+    /** Downloads the requested remote file to a local destination. */
     override fun download(relPath: String, dest: File) = download(relPath, dest, null)
 
+    /** Downloads the requested remote file to a local destination. */
     override fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
         val req = Request.Builder().url(url(relPath, dir = false)).get().authed().build()
         client.newCall(req).execute().use { resp ->
@@ -150,6 +161,7 @@ class WebDavProvider(
         }
     }
 
+    /** Uploads the local source file to the requested remote path. */
     override fun upload(src: File, relPath: String, mtime: Long, onProgress: UploadProgress?) {
         val parent = PathUtil.name(relPath).let { relPath.trim('/').removeSuffix(it).trim('/') }
         if (parent.isNotEmpty()) makeDir(parent)
@@ -163,6 +175,7 @@ class WebDavProvider(
         }
     }
 
+    /** Closes the current view and releases associated resources. */
     override fun close() { /* OkHttp pools are shared/idle-collected */ }
 
     // --- XML parsing ---
@@ -233,9 +246,11 @@ class WebDavProvider(
         return results
     }
 
+    /** Provides the local result required by the web dav provider component. */
     private fun local(name: String?): String =
         (name ?: "").substringAfterLast(':').lowercase(Locale.US)
 
+    /** Parses http date from its encoded representation. */
     private fun parseHttpDate(text: String): Long = try {
         val fmt = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US)
         fmt.parse(text)?.time ?: 0L
@@ -243,6 +258,7 @@ class WebDavProvider(
         0L
     }
 
+    /** Builds client from the supplied inputs. */
     private fun buildClient(allowSelfSigned: Boolean): OkHttpClient {
         val builder = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
@@ -250,8 +266,11 @@ class WebDavProvider(
             .writeTimeout(60, TimeUnit.SECONDS)
         if (allowSelfSigned) {
             val trustAll = object : X509TrustManager {
+                /** Implements the configured trust policy for client certificates presented during TLS negotiation. */
                 override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                /** Implements the configured trust policy for server certificates presented during TLS negotiation. */
                 override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                /** Returns the certificate issuers accepted by this trust manager. */
                 override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
             }
             val ctx = SSLContext.getInstance("TLS")

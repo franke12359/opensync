@@ -3,6 +3,7 @@ package com.opensync.foldersync.sync
 import com.opensync.foldersync.data.FolderPair
 import com.opensync.foldersync.data.SyncMode
 import com.opensync.foldersync.data.SyncDirection
+import com.opensync.foldersync.data.SyncStateEntry
 import com.opensync.foldersync.provider.LocalProvider
 import com.opensync.foldersync.provider.RemoteFile
 import com.opensync.foldersync.provider.StorageProvider
@@ -53,6 +54,37 @@ class SyncEngineSecurityTest {
     }
 
     @Test
+    fun backupProgressReportsDetailedCopyAndVerifiedFileCount() {
+        val source = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile("report.txt", "report.txt", false, 3, 2_000)))
+        )
+        val destination = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile("archive-only.txt", "archive-only.txt", false, 4, 1_000)))
+        )
+        val entries = mutableListOf<String>()
+        var filesCopied = 0
+        var bytesCopied = 0L
+        val progress = object : SyncEngine.Progress {
+            override fun update(message: String, done: Int, total: Int) = Unit
+            override fun log(message: String) { entries += message }
+            override fun fileCopied(bytes: Long) {
+                filesCopied++
+                bytesCopied += bytes
+            }
+        }
+
+        engine(source, destination, syncMode = SyncMode.BACKUP).run(emptyList(), progress)
+
+        assertTrue(entries.any { it.contains("Scanning local source folder") })
+        assertTrue(entries.any { it.contains("Copy started ↑ 'report.txt'") })
+        assertTrue(entries.any { it.contains("Copy completed ↑ 'report.txt'") && it.contains("SHA-256 verified") })
+        assertTrue(entries.any { it.contains("remote deletions are disabled") })
+        assertTrue(entries.any { it.contains("Keeping 1 remote-only file(s)") })
+        assertTrue(destination.deletedFiles.isEmpty())
+        assertTrue("one completed file should update the durable counter", filesCopied == 1 && bytesCopied == 3L)
+    }
+
+    @Test
     fun twoWayModeTransfersChangesInBothDirections() {
         val local = MemoryProvider(
             entries = mapOf("" to listOf(RemoteFile("phone.txt", "phone.txt", false, 3, 2_000)))
@@ -84,19 +116,61 @@ class SyncEngineSecurityTest {
     }
 
     @Test
-    fun portableNameCollisionFailsWithoutRenamingOrUploadingFiles() {
+    fun portableNameCollisionSkipsOnlyAffectedFilesAndIsLogged() {
         val root = temporaryFolder.newFolder("local-collision")
         val original = File(root, "Müller.txt").apply { writeText("umlaut") }
         val existingTarget = File(root, "Mueller.txt").apply { writeText("existing") }
-        val destination = MemoryProvider()
+        File(root, "safe file.txt").writeText("safe")
+        val destination = MemoryProvider(
+            entries = mapOf("" to listOf(
+                RemoteFile("Müller.txt", "Müller.txt", false, 6, 1_000),
+                RemoteFile("Mueller.txt", "Mueller.txt", false, 8, 1_000)
+            ))
+        )
 
-        assertThrows(IOException::class.java) {
-            engine(LocalProvider(root.absolutePath), destination).run(emptyList(), null)
-        }
+        val result = engine(LocalProvider(root.absolutePath), destination, deleteOrphans = true)
+            .run(emptyList(), null)
 
         assertTrue(original.isFile)
         assertTrue(existingTarget.isFile)
-        assertTrue("no files should be uploaded after a collision", destination.uploadedPaths.isEmpty())
+        assertTrue("non-colliding files should still be normalized and uploaded", destination.uploadedPaths.contains("safe_file.txt"))
+        assertTrue("colliding files must not be uploaded", !destination.uploadedPaths.contains("Müller.txt") &&
+            !destination.uploadedPaths.contains("Mueller.txt"))
+        assertTrue("remote collision paths must not be deleted", destination.deletedFiles.isEmpty())
+        assertTrue("the successful sync log message must identify the collision", result.message.contains("Müller.txt") &&
+            result.message.contains("Mueller.txt"))
+    }
+
+    @Test
+    fun portableCollisionInTwoWaySyncPreservesFilesAndPreviousState() {
+        val root = temporaryFolder.newFolder("two-way-local-collision")
+        val original = File(root, "Müller.txt").apply { writeText("umlaut") }
+        val existingTarget = File(root, "Mueller.txt").apply { writeText("existing") }
+        val remote = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile("Mueller.txt", "Mueller.txt", false, 8, 1_000)))
+        )
+        val previousState = listOf(
+            SyncStateEntry(
+                pairId = 1,
+                relPath = "Müller.txt",
+                localSize = original.length(),
+                localMtime = original.lastModified(),
+                remoteSize = 0,
+                remoteMtime = 0
+            )
+        )
+
+        val result = engine(
+            LocalProvider(root.absolutePath),
+            remote,
+            deleteOrphans = true,
+            syncMode = SyncMode.TWO_WAY
+        ).run(previousState, null)
+
+        assertTrue("the collision sources must remain on the device", original.isFile && existingTarget.isFile)
+        assertTrue("the colliding path must not be downloaded or uploaded", remote.uploadedPaths.isEmpty() &&
+            remote.downloadedPaths.isEmpty())
+        assertTrue("the previous baseline for a skipped path must be retained", result.newState == previousState)
     }
 
     @Test

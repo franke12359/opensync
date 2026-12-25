@@ -8,13 +8,13 @@ import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.view.TextureView
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -93,6 +93,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -105,6 +106,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.opensync.foldersync.CloudOrigin
+import com.opensync.foldersync.R
 import com.opensync.foldersync.CropPanel
 import com.opensync.foldersync.EDITOR_BG
 import com.opensync.foldersync.EDITOR_PANEL_BG
@@ -149,7 +151,8 @@ import kotlin.math.roundToInt
  * Reachable internally (edit_path extra) and as a system video editor (ACTION_EDIT). A video the
  * gallery downloaded from one of the user's accounts is saved back to that account (EditUpload.kt).
  */
-class VideoEditorActivity : ComponentActivity() {
+class VideoEditorActivity : AppCompatActivity() {
+    /** Initializes the component and restores state provided by the Android lifecycle. */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -166,19 +169,20 @@ class VideoEditorActivity : ComponentActivity() {
     }
 }
 
-private enum class VideoTool(val label: String, val icon: ImageVector) {
-    TRIM("Trim", Icons.Filled.ContentCut),
-    TRANSFORM("Transform", Icons.Filled.Crop),
-    FILTERS("Filters", Icons.Filled.PhotoFilter),
-    TONE("Tone", Icons.Filled.Tune),
-    DECORATE("Decorate", Icons.Filled.EmojiEmotions),
-    SPEED("Speed", Icons.Filled.Speed),
-    AUDIO("Audio", Icons.Filled.MusicNote)
+private enum class VideoTool(val icon: ImageVector) {
+    TRIM(Icons.Filled.ContentCut),
+    TRANSFORM(Icons.Filled.Crop),
+    FILTERS(Icons.Filled.PhotoFilter),
+    TONE(Icons.Filled.Tune),
+    DECORATE(Icons.Filled.EmojiEmotions),
+    SPEED(Icons.Filled.Speed),
+    AUDIO(Icons.Filled.MusicNote)
 }
 
 private const val MIN_TRIM_MS = 500L
 private const val SCRUB_SEEK_INTERVAL_MS = 80L
 
+/** Renders the video editor screen UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(UnstableApi::class)
 @Composable
 private fun VideoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit, onClose: () -> Unit) {
@@ -198,6 +202,7 @@ private fun VideoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
     var edits by remember { mutableStateOf(VideoEdits()) }
     val history = remember { EditHistory<VideoEdits>() }
     var historyVersion by remember { mutableIntStateOf(0) }
+    /** Updates the current value and publishes the resulting state. */
     fun update(new: VideoEdits, key: Any? = null) {
         if (new == edits) return
         history.record(edits, key)
@@ -330,6 +335,7 @@ private fun VideoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
         }
     }
 
+    /** Provides the scrub to result required by the video editor activity component. */
     fun scrubTo(ms: Long) {
         player.pause()
         position.longValue = ms
@@ -342,11 +348,13 @@ private fun VideoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
             scrub[1] = ms
         }
     }
+    /** Produces scrub end for the video editor workflow. */
     fun scrubEnd() {
         if (scrub[1] >= 0) player.seekTo(scrub[1])
         scrub[1] = -1L
     }
 
+    /** Toggles whether play is enabled and updates dependent state. */
     fun togglePlay() {
         if (player.isPlaying) {
             player.pause()
@@ -357,7 +365,8 @@ private fun VideoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
         }
     }
 
-    fun runSave(what: String, closeAfter: Boolean, block: suspend () -> SavedEdit) {
+    /** Provides the run save result required by the video editor activity component. */
+    fun runSave(whatRes: Int, closeAfter: Boolean, block: suspend () -> SavedEdit) {
         showSave = false
         saving = true
         progress = 0
@@ -382,21 +391,28 @@ private fun VideoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
                     uploadFailure = saved to closeAfter // closes (if it was going to) once the user has read it
                     if (!closeAfter) player.prepare()
                 } else {
-                    Toast.makeText(context, saved.message(what, cloud), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        saved.message(context.getString(whatRes), cloud) { id, args ->
+                            context.getString(id, *args.toTypedArray())
+                        },
+                        Toast.LENGTH_SHORT
+                    ).show()
                     if (closeAfter) onClose() else player.prepare()
                 }
             }.onFailure {
-                Toast.makeText(context, "Couldn't save: ${it.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, context.getString(R.string.media_save_failed, it.message.orEmpty()), Toast.LENGTH_LONG).show()
                 player.prepare()
             }
         }
     }
 
+    /** Persists video for later use. */
     fun saveVideo(overwrite: Boolean) {
         val m = meta ?: return
         val e = edits
         val res = resolution
-        runSave(if (overwrite) "Video" else "Copy", closeAfter = true) {
+        runSave(if (overwrite) R.string.media_video else R.string.copy, closeAfter = true) {
             saveEditedVideo(
                 context, uri, e, m, res, overwrite, cloud,
                 onProgress = { progress = it },
@@ -406,10 +422,11 @@ private fun VideoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
         }
     }
 
+    /** Persists gif for later use. */
     fun saveGif() {
         val m = meta ?: return
         val e = edits
-        runSave("GIF", closeAfter = false) {
+        runSave(R.string.media_gif, closeAfter = false) {
             saveEditedGif(
                 context, uri, e, m, cloud,
                 onProgress = { progress = it; if (cloud != null && it >= 100) uploading = true },
@@ -418,6 +435,7 @@ private fun VideoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
         }
     }
 
+    /** Provides the capture result required by the video editor activity component. */
     fun capture() {
         val tv = textureView[0] ?: return
         player.pause()
@@ -430,9 +448,19 @@ private fun VideoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
                 .onSuccess {
                     onSaved()
                     if (it.uploadError != null) uploadFailure = it to false
-                    else Toast.makeText(context, it.message("Frame", cloud), Toast.LENGTH_SHORT).show()
+                    else Toast.makeText(
+                        context,
+                        it.message(context.getString(R.string.media_frame), cloud) { id, args ->
+                            context.getString(id, *args.toTypedArray())
+                        },
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
-                .onFailure { Toast.makeText(context, "Couldn't save the frame: ${it.message}", Toast.LENGTH_LONG).show() }
+                .onFailure {
+                    Toast.makeText(
+                        context, context.getString(R.string.media_frame_save_failed, it.message.orEmpty()), Toast.LENGTH_LONG
+                    ).show()
+                }
             bmp.recycle()
         }
     }
@@ -443,7 +471,7 @@ private fun VideoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
                 context.contentResolver.query(picked, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                     if (c.moveToFirst()) c.getString(0) else null
                 }
-            }.getOrNull() ?: "Music"
+            }.getOrNull() ?: context.getString(R.string.media_music)
             update(edits.copy(music = MusicTrack(picked.toString(), name, edits.music?.volume ?: 0.8f)))
         }
     }
@@ -457,24 +485,26 @@ private fun VideoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
             Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onClose, enabled = !saving) { Icon(Icons.Filled.Close, "Close", tint = Color.White) }
+            IconButton(onClick = onClose, enabled = !saving) {
+                Icon(Icons.Filled.Close, stringResource(R.string.close), tint = Color.White)
+            }
             Spacer(Modifier.weight(1f))
             IconButton(onClick = { history.undo(edits)?.let { edits = it; historyVersion++ } }, enabled = canUndo && !saving) {
-                Icon(Icons.AutoMirrored.Filled.Undo, "Undo", tint = if (canUndo) Color.White else Color.Gray)
+                Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.undo), tint = if (canUndo) Color.White else Color.Gray)
             }
             IconButton(onClick = { history.redo(edits)?.let { edits = it; historyVersion++ } }, enabled = canRedo && !saving) {
-                Icon(Icons.AutoMirrored.Filled.Redo, "Redo", tint = if (canRedo) Color.White else Color.Gray)
+                Icon(Icons.AutoMirrored.Filled.Redo, stringResource(R.string.redo), tint = if (canRedo) Color.White else Color.Gray)
             }
             IconButton(onClick = { capture() }, enabled = meta != null && !saving && !cropping) {
-                Icon(Icons.Filled.PhotoCamera, "Capture this frame as a photo", tint = if (meta != null && !cropping) Color.White else Color.Gray)
+                Icon(Icons.Filled.PhotoCamera, stringResource(R.string.media_capture_frame), tint = if (meta != null && !cropping) Color.White else Color.Gray)
             }
             IconButton(onClick = { update(VideoEdits()); aspect = null; selectedDecoration = null }, enabled = edits.modified && !saving) {
-                Icon(Icons.Filled.Refresh, "Revert all edits", tint = if (edits.modified) Color.White else Color.Gray)
+                Icon(Icons.Filled.Refresh, stringResource(R.string.media_revert_edits), tint = if (edits.modified) Color.White else Color.Gray)
             }
             TextButton(onClick = { showSave = true }, enabled = edits.modified && !saving && meta != null) {
                 Icon(Icons.Filled.Save, null, tint = if (edits.modified) Color.White else Color.Gray)
                 Spacer(Modifier.width(6.dp))
-                Text("Save", color = if (edits.modified) Color.White else Color.Gray)
+                Text(stringResource(R.string.save), color = if (edits.modified) Color.White else Color.Gray)
             }
         }
 
@@ -482,7 +512,7 @@ private fun VideoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
         Box(Modifier.weight(1f).fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
             when {
                 metaResult == null -> CircularProgressIndicator(color = Color.White)
-                meta == null -> Text("Couldn't open this video", color = Color(0xFFBBBBBB))
+                meta == null -> Text(stringResource(R.string.media_open_video_failed), color = Color(0xFFBBBBBB))
                 else -> {
                     val (tw, th) = transformedSize(meta, edits)
                     val frameAspect = if (cropping) tw / th else (tw * edits.crop.width) / (th * edits.crop.height)
@@ -541,7 +571,7 @@ private fun VideoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
                     contentAlignment = Alignment.Center
                 ) {
                     if (uploading) UploadProgressBar(cloud, upload)
-                    else SaveProgress("Saving…", progress / 100f, "$progress%")
+                    else SaveProgress(stringResource(R.string.saving_ellipsis), progress / 100f, "$progress%")
                 }
             }
         }
@@ -553,7 +583,11 @@ private fun VideoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = { togglePlay() }, enabled = !saving) {
-                    Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pause" else "Play", tint = Color.White)
+                    Icon(
+                        if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        stringResource(if (playing) R.string.media_pause else R.string.media_play),
+                        tint = Color.White
+                    )
                 }
                 PlayheadLabel(position, trimStart, trimEnd, edits.speed)
                 Spacer(Modifier.weight(1f))
@@ -562,7 +596,7 @@ private fun VideoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
                     IconButton(onClick = { update(edits.copy(volume = if (muted) 1f else 0f)) }, enabled = !saving) {
                         Icon(
                             if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                            if (muted) "Sound removed — tap to keep it" else "Remove sound",
+                            stringResource(if (muted) R.string.media_sound_removed else R.string.media_remove_sound),
                             tint = if (muted) MaterialTheme.colorScheme.primary else Color.White
                         )
                     }
@@ -655,7 +689,24 @@ private fun VideoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
                     onRemoveMusic = { update(edits.copy(music = null)) }
                 )
             }
-            EditorToolBar(VideoTool.entries, tool, { it.label }, { it.icon }) {
+            EditorToolBar(
+                VideoTool.entries,
+                tool,
+                { selected ->
+                    stringResource(
+                        when (selected) {
+                            VideoTool.TRIM -> R.string.media_trim
+                            VideoTool.TRANSFORM -> R.string.media_transform
+                            VideoTool.FILTERS -> R.string.media_filters
+                            VideoTool.TONE -> R.string.media_tone
+                            VideoTool.DECORATE -> R.string.media_decorate
+                            VideoTool.SPEED -> R.string.media_speed
+                            VideoTool.AUDIO -> R.string.media_audio
+                        }
+                    )
+                },
+                { it.icon }
+            ) {
                 tool = it
                 selectedDecoration = null
             }
@@ -690,21 +741,21 @@ private fun VideoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
         val options = RESOLUTIONS.filter { it.shortSide == null || it.shortSide < min(edited.first, edited.second) }
         AlertDialog(
             onDismissRequest = { showSave = false },
-            title = { Text("Save edited video") },
+            title = { Text(stringResource(R.string.media_save_video_title)) },
             text = {
                 Column {
                     Text(
                         when {
                             cloud != null && canOverwrite ->
-                                "Overwrite the original on ${cloud.accountName}, or keep it and save a copy next to it?"
-                            cloud != null -> "The edited video will be uploaded to ${cloud.accountName} as a new MP4 next to the original."
-                            canOverwrite -> "Overwrite the original, or keep it and save a copy?"
-                            inAppStorage -> "This video was downloaded to edit it, so the edit is saved as a new video in Movies/OpenSync."
-                            else -> "The edited video will be saved as a new MP4 copy; the original is kept."
+                                context.getString(R.string.media_video_cloud_overwrite, cloud.accountName)
+                            cloud != null -> context.getString(R.string.media_video_cloud_new_mp4, cloud.accountName)
+                            canOverwrite -> context.getString(R.string.media_video_overwrite_or_copy)
+                            inAppStorage -> context.getString(R.string.media_video_downloaded)
+                            else -> context.getString(R.string.media_video_new_mp4)
                         }
                     )
                     Spacer(Modifier.height(12.dp))
-                    Text("Resolution", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.media_resolution), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         options.forEach { r ->
                             val sel = r == resolution
@@ -716,24 +767,32 @@ private fun VideoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
                                     .padding(horizontal = 10.dp, vertical = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Text(r.label, fontSize = 13.sp)
+                                Text(
+                                    if (r.shortSide == null) stringResource(R.string.media_original) else r.label,
+                                    fontSize = 13.sp
+                                )
                                 Text("${size.first}×${size.second}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = { saveGif() }) { Text("Save as animated GIF instead") }
+                    TextButton(onClick = { saveGif() }) { Text(stringResource(R.string.media_save_gif_instead)) }
                 }
             },
-            confirmButton = { TextButton(onClick = { saveVideo(false) }) { Text("Save copy") } },
+            confirmButton = {
+                TextButton(onClick = { saveVideo(false) }) { Text(stringResource(R.string.media_save_copy)) }
+            },
             dismissButton = {
-                if (canOverwrite) TextButton(onClick = { saveVideo(true) }) { Text("Overwrite") }
-                else TextButton(onClick = { showSave = false }) { Text("Cancel") }
+                if (canOverwrite) TextButton(onClick = { saveVideo(true) }) {
+                    Text(stringResource(R.string.media_overwrite))
+                }
+                else TextButton(onClick = { showSave = false }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }
 }
 
+/** Renders the playhead label UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun PlayheadLabel(position: MutableLongState, trimStart: Long, trimEnd: Long, speed: Float) {
     val pos = ((position.longValue - trimStart) / speed).toLong()
@@ -741,6 +800,7 @@ private fun PlayheadLabel(position: MutableLongState, trimStart: Long, trimEnd: 
     Text("${formatTime(pos)} / ${formatTime(len)}", color = Color(0xFFDDDDDD), fontSize = 13.sp)
 }
 
+/** Renders the trim panel UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun TrimPanel(
     frames: List<Bitmap>,
@@ -755,11 +815,11 @@ private fun TrimPanel(
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         TrimTimeline(frames, durationMs, startMs, endMs, position, onTrim, onSeek, onGestureEnd)
         Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            Text("Start ${formatTime(startMs)}", color = Color(0xFF999999), fontSize = 12.sp)
+            Text(stringResource(R.string.media_trim_start, formatTime(startMs)), color = Color(0xFF999999), fontSize = 12.sp)
             Spacer(Modifier.weight(1f))
-            Text("Length ${formatTime(endMs - startMs)}", color = Color(0xFFDDDDDD), fontSize = 12.sp)
+            Text(stringResource(R.string.media_trim_length, formatTime(endMs - startMs)), color = Color(0xFFDDDDDD), fontSize = 12.sp)
             Spacer(Modifier.weight(1f))
-            Text("End ${formatTime(endMs)}", color = Color(0xFF999999), fontSize = 12.sp)
+            Text(stringResource(R.string.media_trim_end, formatTime(endMs)), color = Color(0xFF999999), fontSize = 12.sp)
         }
     }
 }
@@ -801,6 +861,7 @@ private fun TrimTimeline(
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     val w = size.width.toFloat()
+                    /** Produces ms at for the video editor workflow. */
                     fun msAt(x: Float) = (x / w * durationMs).toLong().coerceIn(0L, durationMs)
                     val s0 = start
                     val e0 = end
@@ -859,6 +920,7 @@ private fun TrimTimeline(
     }
 }
 
+/** Renders the speed panel UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun SpeedPanel(speed: Float, trimmedMs: Long, onSpeed: (Float) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
@@ -881,7 +943,7 @@ private fun SpeedPanel(speed: Float, trimmedMs: Long, onSpeed: (Float) -> Unit) 
             }
         }
         Text(
-            "Length after speed change: ${formatTime((trimmedMs / speed).toLong())}",
+            stringResource(R.string.media_length_after_speed, formatTime((trimmedMs / speed).toLong())),
             color = Color(0xFF999999),
             fontSize = 12.sp,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
@@ -889,6 +951,7 @@ private fun SpeedPanel(speed: Float, trimmedMs: Long, onSpeed: (Float) -> Unit) 
     }
 }
 
+/** Renders the audio panel UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun AudioPanel(
     hasAudio: Boolean,
@@ -901,29 +964,35 @@ private fun AudioPanel(
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         if (hasAudio) {
-            VolumeRow("Video sound", volume, onVolume)
+            VolumeRow(stringResource(R.string.media_video_sound), volume, onVolume)
         } else {
-            Text("This video has no sound of its own.", color = Color(0xFF888888), fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
+            Text(
+                stringResource(R.string.media_video_no_sound),
+                color = Color(0xFF888888),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(vertical = 8.dp)
+            )
         }
         if (music == null) {
             TextButton(onClick = onPickMusic) {
                 Icon(Icons.Filled.MusicNote, null, tint = Color.White)
                 Spacer(Modifier.width(6.dp))
-                Text("Add background music", color = Color.White)
+                Text(stringResource(R.string.media_add_background_music), color = Color.White)
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.MusicNote, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(music.name, color = Color(0xFFDDDDDD), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                TextButton(onClick = onPickMusic) { Text("Change") }
-                TextButton(onClick = onRemoveMusic) { Text("Remove") }
+                TextButton(onClick = onPickMusic) { Text(stringResource(R.string.media_change)) }
+                TextButton(onClick = onRemoveMusic) { Text(stringResource(R.string.media_remove)) }
             }
-            VolumeRow("Music", music.volume, onMusicVolume)
+            VolumeRow(stringResource(R.string.media_music_volume), music.volume, onMusicVolume)
         }
     }
 }
 
+/** Renders the volume row UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun VolumeRow(label: String, value: Float, onValue: (Float) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

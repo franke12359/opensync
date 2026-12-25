@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.opensync.foldersync.Graph
+import com.opensync.foldersync.R
 import com.opensync.foldersync.files.Clipboard
 import com.opensync.foldersync.files.DEFAULT_LOCAL_DIR
 import com.opensync.foldersync.files.ExplorerLocation
@@ -32,7 +33,7 @@ import java.io.File
 
 data class ExplorerUiState(
     val location: ExplorerLocation = ExplorerLocation.LocalRoot,
-    val locationLabel: String = "Internal storage",
+    val locationLabel: String = Graph.appContext.getString(R.string.internal_storage),
     val relDir: String = DEFAULT_LOCAL_DIR,
     val entries: List<RemoteFile> = emptyList(),
     val selection: Set<String> = emptySet(),
@@ -97,21 +98,24 @@ class ExplorerViewModel : ViewModel() {
         }
     }
 
+    /** Opens local path in the current workflow. */
     private fun openLocalPath(absolutePath: String) {
         viewModelScope.launch {
             repo.setLocation(ExplorerLocation.LocalRoot)
             _state.update {
-                it.copy(location = ExplorerLocation.LocalRoot, locationLabel = "Internal storage", selection = emptySet())
+                it.copy(location = ExplorerLocation.LocalRoot,
+                    locationLabel = Graph.appContext.getString(R.string.internal_storage), selection = emptySet())
             }
             navigate(absolutePath.trim('/'))
         }
     }
 
+    /** Persists shared for later use. */
     fun saveShared() {
         val items = pendingShares
         if (items.isEmpty()) return
         viewModelScope.launch {
-            _state.update { it.copy(busyMessage = "Saving ${items.size} file(s)…") }
+            _state.update { it.copy(busyMessage = Graph.appContext.getString(R.string.save_files_progress, items.size)) }
             try {
                 val resolver = Graph.appContext.contentResolver
                 for (item in items) {
@@ -127,17 +131,19 @@ class ExplorerViewModel : ViewModel() {
                 _state.update { it.copy(busyMessage = null, pendingShareCount = 0) }
                 refresh()
             } catch (e: Exception) {
-                _state.update { it.copy(busyMessage = null, error = e.message ?: "Save failed") }
+                _state.update { it.copy(busyMessage = null, error = e.message ?: Graph.appContext.getString(R.string.save_failed)) }
             }
         }
     }
 
+    /** Cancels the pending share and clears its staged state. */
     fun cancelShare() {
         pendingShares = emptyList()
         ShareInbox.clear()
         _state.update { it.copy(pendingShareCount = 0) }
     }
 
+    /** Opens location in the current workflow. */
     fun openLocation(location: ExplorerLocation, label: String) {
         viewModelScope.launch {
             repo.setLocation(location)
@@ -147,6 +153,7 @@ class ExplorerViewModel : ViewModel() {
         }
     }
 
+    /** Navigates to the requested location within the current screen. */
     fun navigate(relDir: String) {
         viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null, relDir = relDir, selection = emptySet()) }
@@ -156,24 +163,28 @@ class ExplorerViewModel : ViewModel() {
             } catch (e: Exception) {
                 raw = emptyList()
                 _state.update {
-                    it.copy(entries = emptyList(), loading = false, error = e.message ?: "Cannot open folder")
+                    it.copy(entries = emptyList(), loading = false,
+                        error = e.message ?: Graph.appContext.getString(R.string.cannot_open_folder))
                 }
             }
         }
     }
 
+    /** Reloads the current view from its backing data source. */
     fun refresh() = navigate(_state.value.relDir)
 
     /** Absolute on-device path for [item], or null when browsing a remote account. */
     fun localAbsolutePath(item: RemoteFile): String? =
         if (_state.value.location == ExplorerLocation.LocalRoot) "/" + item.relPath else null
 
+    /** Navigates to the parent directory without leaving the selected root. */
     fun up() {
         val cur = _state.value.relDir
         if (cur.isEmpty()) return
         navigate(cur.trim('/').substringBeforeLast('/', ""))
     }
 
+    /** Opens the requested item in the current workflow. */
     fun open(item: RemoteFile) {
         if (item.isDirectory) {
             navigate(item.relPath)
@@ -184,64 +195,72 @@ class ExplorerViewModel : ViewModel() {
                     val file = repo.materialize(item)
                     _openFile.send(OpenedFile(file, remote?.accountId, remote?.let { item.relPath }))
                 } catch (e: Exception) {
-                    _state.update { it.copy(error = e.message ?: "Cannot open file") }
+                    _state.update { it.copy(error = e.message ?: Graph.appContext.getString(R.string.cannot_open_file)) }
                 }
             }
         }
     }
 
+    /** Toggles whether select is enabled and updates dependent state. */
     fun toggleSelect(item: RemoteFile) = _state.update {
         val s = it.selection.toMutableSet()
         if (!s.add(item.relPath)) s.remove(item.relPath)
         it.copy(selection = s)
     }
 
+    /** Clears the selected items from the current view state. */
     fun clearSelection() = _state.update { it.copy(selection = emptySet()) }
 
+    /** Selects all items currently available in the active view. */
     fun selectAll() = _state.update { it.copy(selection = it.entries.map { e -> e.relPath }.toSet()) }
 
+    /** Updates sort in the current state. */
     fun setSort(sortBy: SortBy) = _state.update {
         val ascending = if (it.sortBy == sortBy) !it.ascending else true
         val next = it.copy(sortBy = sortBy, ascending = ascending)
         next.copy(entries = display(next))
     }
 
+    /** Toggles whether hidden is enabled and updates dependent state. */
     fun toggleHidden() = _state.update {
         val next = it.copy(showHidden = !it.showHidden)
         next.copy(entries = display(next))
     }
 
+    /** Creates a folder in the current context. */
     fun newFolder(name: String) = viewModelScope.launch {
         try {
             repo.createFolder(_state.value.relDir, name)
             refresh()
         } catch (e: Exception) {
-            _state.update { it.copy(error = e.message ?: "Cannot create folder") }
+            _state.update { it.copy(error = e.message ?: Graph.appContext.getString(R.string.cannot_create_folder)) }
         }
     }
 
+    /** Renames the selected item after validating the destination name. */
     fun rename(item: RemoteFile, newName: String) = viewModelScope.launch {
         try {
             repo.rename(item, newName)
             clearSelection()
             refresh()
         } catch (e: Exception) {
-            _state.update { it.copy(error = e.message ?: "Cannot rename") }
+            _state.update { it.copy(error = e.message ?: Graph.appContext.getString(R.string.cannot_rename)) }
         }
     }
 
+    /** Deletes selected from the selected storage. */
     fun deleteSelected() {
         val items = selectedItems()
         if (items.isEmpty()) return
         viewModelScope.launch {
-            _state.update { it.copy(busyMessage = "Deleting…") }
+            _state.update { it.copy(busyMessage = Graph.appContext.getString(R.string.deleting_ellipsis)) }
             try {
                 repo.delete(items)
                 clearSelection()
                 _state.update { it.copy(busyMessage = null) }
                 refresh()
             } catch (e: Exception) {
-                _state.update { it.copy(busyMessage = null, error = e.message ?: "Cannot delete") }
+                _state.update { it.copy(busyMessage = null, error = e.message ?: Graph.appContext.getString(R.string.cannot_delete)) }
             }
         }
     }
@@ -254,11 +273,11 @@ class ExplorerViewModel : ViewModel() {
         viewModelScope.launch {
             when {
                 !VaultManager.exists() ->
-                    _state.update { it.copy(error = "Create a vault first (Vault tab).") }
+                    _state.update { it.copy(error = Graph.appContext.getString(R.string.create_vault_first)) }
                 !VaultManager.isUnlocked ->
-                    _state.update { it.copy(error = "Unlock the vault first (Vault tab).") }
+                    _state.update { it.copy(error = Graph.appContext.getString(R.string.unlock_vault_first)) }
                 else -> {
-                    _state.update { it.copy(busyMessage = "Moving to vault…") }
+                    _state.update { it.copy(busyMessage = Graph.appContext.getString(R.string.moving_to_vault_ellipsis)) }
                     val err = withContext(Dispatchers.IO) {
                         runCatching {
                             for (item in items) {
@@ -286,39 +305,43 @@ class ExplorerViewModel : ViewModel() {
     fun shareSelected() {
         val items = selectedItems().filter { !it.isDirectory }
         if (items.isEmpty()) {
-            _state.update { it.copy(error = "Only files can be shared — folders are skipped") }
+            _state.update { it.copy(error = Graph.appContext.getString(R.string.only_files_share)) }
             return
         }
         viewModelScope.launch {
-            _state.update { it.copy(busyMessage = "Preparing to share…") }
+            _state.update { it.copy(busyMessage = Graph.appContext.getString(R.string.preparing_to_share_ellipsis)) }
             try {
                 val files = withContext(Dispatchers.IO) { items.map { repo.materialize(it) } }
                 _state.update { it.copy(busyMessage = null, selection = emptySet()) }
                 _share.send(ShareUtil.bundleOfFiles(Graph.appContext, files))
             } catch (e: Exception) {
-                _state.update { it.copy(busyMessage = null, error = e.message ?: "Couldn't prepare these files") }
+                _state.update { it.copy(busyMessage = null, error = e.message ?: Graph.appContext.getString(R.string.prepare_files_failed)) }
             }
         }
     }
 
+    /** Copies selected to the requested destination. */
     fun copySelected() {
         SharedClipboard.clip = Clipboard(_state.value.location, selectedItems(), move = false)
         _state.update { it.copy(selection = emptySet()) }
     }
 
+    /** Provides the cut selected result required by the explorer view model component. */
     fun cutSelected() {
         SharedClipboard.clip = Clipboard(_state.value.location, selectedItems(), move = true)
         _state.update { it.copy(selection = emptySet()) }
     }
 
+    /** Clears clipboard from the current state. */
     fun clearClipboard() {
         SharedClipboard.clip = null
     }
 
+    /** Pastes the clipboard items into the current destination. */
     fun paste() {
         val clip = SharedClipboard.clip ?: return
         viewModelScope.launch {
-            _state.update { it.copy(busyMessage = "Preparing…") }
+            _state.update { it.copy(busyMessage = Graph.appContext.getString(R.string.preparing_ellipsis)) }
             try {
                 repo.paste(
                     clip = clip,
@@ -335,11 +358,14 @@ class ExplorerViewModel : ViewModel() {
         }
     }
 
+    /** Dismisses error and clears it from the view state. */
     fun dismissError() = _state.update { it.copy(error = null) }
 
+    /** Provides the selected items result required by the explorer view model component. */
     private fun selectedItems(): List<RemoteFile> =
         _state.value.entries.filter { it.relPath in _state.value.selection }
 
+    /** Displays the content using the current UI state. */
     private fun display(st: ExplorerUiState): List<RemoteFile> {
         val filtered = if (st.showHidden) raw else raw.filter { !it.name.startsWith(".") }
         val comparator = Comparator<RemoteFile> { a, b ->
@@ -355,8 +381,10 @@ class ExplorerViewModel : ViewModel() {
         return filtered.sortedWith(comparator)
     }
 
+    /** Provides the ext result required by the explorer view model component. */
     private fun ext(name: String) = name.substringAfterLast('.', "")
 
+    /** Cancels outstanding ViewModel work and releases resources when Android clears this instance. */
     override fun onCleared() {
         repo.release()
     }

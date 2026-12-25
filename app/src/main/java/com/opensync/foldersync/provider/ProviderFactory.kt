@@ -8,6 +8,7 @@ import com.opensync.foldersync.util.PathUtil
 /** Builds a [StorageProvider] rooted at the folder used by a particular sync. */
 object ProviderFactory {
 
+    /** Provides the for local result required by the provider factory component. */
     fun forLocal(absolutePath: String): StorageProvider = LocalProvider(absolutePath)
 
     /**
@@ -96,6 +97,7 @@ object ProviderFactory {
         }
     }
 
+    /** Provides the ensure scheme result required by the provider factory component. */
     private fun ensureScheme(host: String, useTls: Boolean): String {
         val h = host.trim()
         return when {

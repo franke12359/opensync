@@ -9,20 +9,24 @@ class SyncFilter(includeCsv: String, excludeCsv: String) {
     private val includes = parse(includeCsv)
     private val excludes = parse(excludeCsv)
 
+    /** Provides the accepts file result required by the sync filter component. */
     fun acceptsFile(name: String): Boolean {
         if (excludes.any { it.matches(name) }) return false
         if (includes.isEmpty()) return true
         return includes.any { it.matches(name) }
     }
 
+    /** Provides the excludes dir result required by the sync filter component. */
     fun excludesDir(name: String): Boolean = excludes.any { it.matches(name) }
 
+    /** Parses the input from its encoded representation. */
     private fun parse(csv: String): List<Regex> =
         csv.split(',', ';')
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .map { globToRegex(it) }
 
+    /** Provides the glob to regex result required by the sync filter component. */
     private fun globToRegex(glob: String): Regex {
         val sb = StringBuilder("(?i)^")
         for (c in glob) {

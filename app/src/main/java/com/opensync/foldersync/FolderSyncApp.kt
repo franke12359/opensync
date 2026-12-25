@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 /** Application entry point: sets up the DI graph, notification channel, WorkManager and Coil. */
 class FolderSyncApp : Application(), Configuration.Provider, ImageLoaderFactory {
 
+    /** Initializes the component and restores state provided by the Android lifecycle. */
     override fun onCreate() {
         super.onCreate()
         Graph.init(this)

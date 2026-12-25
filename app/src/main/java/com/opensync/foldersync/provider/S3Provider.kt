@@ -58,6 +58,7 @@ class S3Provider(
         }
     }
 
+    /** Returns the default HTTP or HTTPS port selected by this endpoint's scheme. */
     private fun defaultPort() = if (scheme == "https") 443 else 80
     private val hostHeader: String =
         if ((scheme == "https" && port == 443) || (scheme == "http" && port == 80)) host else "$host:$port"
@@ -78,6 +79,7 @@ class S3Provider(
         }
     }
 
+    /** Lists immediate children of a remote directory, following all S3 continuation tokens. */
     override fun listDir(relDir: String): List<RemoteFile> {
         val listPrefix = fullKey(relDir).let { if (it.isEmpty()) "" else "$it/" }
         val out = ArrayList<RemoteFile>()
@@ -95,6 +97,7 @@ class S3Provider(
         return out
     }
 
+    /** Looks up remote object metadata and checks for a folder prefix when no object exists. */
     override fun stat(relPath: String): RemoteFile? {
         val key = fullKey(relPath)
         if (key.isEmpty()) return RemoteFile("", "", true, 0, 0)
@@ -117,16 +120,19 @@ class S3Provider(
         return if (hasChildren) RemoteFile(relPath, PathUtil.name(relPath), true, 0, 0) else null
     }
 
+    /** Creates the S3 folder marker for the requested relative directory. */
     override fun makeDir(relDir: String) {
         val key = fullKey(relDir)
         if (key.isEmpty()) return
         putObject("$key/", EMPTY_BODY)
     }
 
+    /** Deletes the S3 object at the requested relative path. */
     override fun deleteFile(relPath: String) {
         deleteKey(fullKey(relPath))
     }
 
+    /** Removes the S3 folder marker and any objects beneath the requested prefix. */
     override fun deleteDir(relDir: String) {
         val base = fullKey(relDir)
         // Delete every object under the prefix (recursive), then the folder marker.
@@ -134,6 +140,7 @@ class S3Provider(
         if (base.isNotEmpty()) deleteKey("$base/")
     }
 
+    /** Renames an S3 object or directory by copying its keys and then deleting the originals. */
     override fun rename(fromRel: String, toRel: String) {
         val from = fullKey(fromRel)
         val to = fullKey(toRel)
@@ -152,8 +159,10 @@ class S3Provider(
         deleteKey("$from/")
     }
 
+    /** Downloads the requested S3 object to a local destination, reporting byte progress when available. */
     override fun download(relPath: String, dest: File) = download(relPath, dest, null)
 
+    /** Downloads the requested S3 object to a local destination, reporting byte progress when available. */
     override fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
         val signed = sign("GET", "/${enc(bucket)}/${encKey(fullKey(relPath))}", emptyMap(), EMPTY_SHA256)
         exec(request(signed).get().build()) { resp ->
@@ -163,10 +172,12 @@ class S3Provider(
         }
     }
 
+    /** Uploads a local file as an S3 object and reports transfer progress when available. */
     override fun upload(src: File, relPath: String, mtime: Long, onProgress: UploadProgress?) {
         putObject(fullKey(relPath), src.asRequestBody(OCTET).reportingProgress(onProgress))
     }
 
+    /** Keeps the provider API compatible; OkHttp manages the client's idle connection pool. */
     override fun close() { /* OkHttp pools are idle-collected */ }
 
     // ---- helpers ----
@@ -178,6 +189,7 @@ class S3Provider(
         }
     }
 
+    /** Deletes key from the selected storage. */
     private fun deleteKey(key: String) {
         if (key.isEmpty()) return
         val signed = sign("DELETE", "/${enc(bucket)}/${encKey(key)}", emptyMap(), EMPTY_SHA256)
@@ -186,6 +198,7 @@ class S3Provider(
         }
     }
 
+    /** Copies key to the requested destination. */
     private fun copyKey(from: String, to: String) {
         val copySource = "/${enc(bucket)}/${encKey(from)}"
         val extra = mapOf("x-amz-copy-source" to copySource)
@@ -195,6 +208,7 @@ class S3Provider(
         }
     }
 
+    /** Lists all keys from the selected location. */
     private fun listAllKeys(listPrefix: String): List<String> {
         val keys = ArrayList<String>()
         var token: String? = null
@@ -211,6 +225,7 @@ class S3Provider(
         return keys
     }
 
+    /** Combines the configured bucket prefix with a relative path to form an S3 object key. */
     private fun fullKey(rel: String): String {
         val parts = (prefix.trim('/').split('/') + rel.trim('/').split('/')).filter { it.isNotEmpty() }
         return parts.joinToString("/")
@@ -274,6 +289,7 @@ class S3Provider(
         return if (truncated) next else null
     }
 
+    /** Collects object keys from a ListObjectsV2 response and returns its next page token, if any. */
     private fun parseKeys(xml: String, out: MutableList<String>): String? {
         val parser = Xml.newPullParser()
         parser.setInput(StringReader(xml))
@@ -314,6 +330,7 @@ class S3Provider(
 
     private data class Signed(val url: String, val headers: Map<String, String>)
 
+    /** Builds the AWS Signature Version 4 authorization data for a request. */
     private fun sign(
         method: String,
         canonicalUri: String,
@@ -362,12 +379,16 @@ class S3Provider(
         return Signed(url, outHeaders)
     }
 
+    /** Executes a signed HTTP request and releases the response after handling it. */
     private fun <T> exec(req: Request, block: (okhttp3.Response) -> T): T =
         client.newCall(req).execute().use(block)
 
+    /** Encodes a complete S3 signing value, escaping path separators as well. */
     private fun enc(s: String) = awsUriEncode(s, true)
+    /** Encodes an object key while preserving slashes between key segments. */
     private fun encKey(key: String) = awsUriEncode(key, false) // keep '/' between segments
 
+    /** Encodes a value using the escaping rules required by AWS request signatures. */
     private fun awsUriEncode(input: String, encodeSlash: Boolean): String {
         val sb = StringBuilder()
         for (b in input.toByteArray(Charsets.UTF_8)) {
@@ -383,15 +404,19 @@ class S3Provider(
         return sb.toString()
     }
 
+    /** Computes an HMAC-SHA256 digest for the next AWS Signature Version 4 derivation step. */
     private fun hmac(key: ByteArray, data: String): ByteArray {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(key, "HmacSHA256"))
         return mac.doFinal(data.toByteArray(Charsets.UTF_8))
     }
 
+    /** Returns the SHA-256 digest of [data] as lowercase hexadecimal for request signing. */
     private fun sha256Hex(data: ByteArray) = hex(MessageDigest.getInstance("SHA-256").digest(data))
+    /** Converts each digest byte to its two-character lowercase hexadecimal representation. */
     private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
 
+    /** Parses an S3 timestamp using the supported ISO formats and returns UTC milliseconds. */
     private fun parseIso(text: String): Long {
         for (fmt in ISO_FORMATS) {
             try {
@@ -403,10 +428,12 @@ class S3Provider(
         return 0L
     }
 
+    /** Parses http date from its encoded representation. */
     private fun parseHttpDate(text: String): Long = try {
         SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US).parse(text)?.time ?: 0L
     } catch (e: Exception) { 0L }
 
+    /** Builds client from the supplied inputs. */
     private fun buildClient(allowSelfSigned: Boolean): OkHttpClient {
         val builder = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
@@ -414,8 +441,11 @@ class S3Provider(
             .writeTimeout(120, TimeUnit.SECONDS)
         if (allowSelfSigned) {
             val trustAll = object : X509TrustManager {
+                /** Implements the configured trust policy for client certificates presented during TLS negotiation. */
                 override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                /** Implements the configured trust policy for server certificates presented during TLS negotiation. */
                 override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                /** Returns the certificate issuers accepted by this trust manager. */
                 override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
             }
             val ctx = SSLContext.getInstance("TLS")

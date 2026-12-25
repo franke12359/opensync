@@ -4,10 +4,10 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.opensync.foldersync.notes.RemoteNotes
@@ -54,7 +55,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Opens .txt / .md files handed to us via ACTION_VIEW in the note editor (view/edit/save). */
-class TextEditorActivity : ComponentActivity() {
+class TextEditorActivity : AppCompatActivity() {
+    /** Initializes the component and restores state provided by the Android lifecycle. */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -82,6 +84,7 @@ class TextEditorActivity : ComponentActivity() {
         }
     }
 
+    /** Displays name using the current UI state. */
     private fun displayName(uri: Uri): String {
         if (uri.scheme == "content") {
             runCatching {
@@ -93,9 +96,10 @@ class TextEditorActivity : ComponentActivity() {
                 }
             }
         }
-        return uri.lastPathSegment?.substringAfterLast('/') ?: "Text"
+        return uri.lastPathSegment?.substringAfterLast('/') ?: getString(R.string.notes_note_title)
     }
 
+    /** Reads text from the supplied source. */
     private suspend fun readText(uri: Uri): String = withContext(Dispatchers.IO) {
         runCatching {
             contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
@@ -111,7 +115,7 @@ class TextEditorActivity : ComponentActivity() {
             }
             true
         }.getOrDefault(false)
-        if (!wrote) return@withContext "Couldn't save — the file may be read-only"
+        if (!wrote) return@withContext getString(R.string.text_editor_save_readonly)
         // A file opened from a remote account (SMB, FTP, …) is only a cache copy: push it back.
         uploadToRemote(uri)?.let { return@withContext it }
         // A note inside an account notes folder (opened from a widget, say) syncs like any other edit.
@@ -121,6 +125,7 @@ class TextEditorActivity : ComponentActivity() {
         null
     }
 
+    /** Provides the upload to remote result required by the text editor activity component. */
     private suspend fun uploadToRemote(uri: Uri): String? {
         val accountId = intent?.getLongExtra("remote_account_id", -1L) ?: -1L
         val relPath = intent?.getStringExtra("remote_rel_path")
@@ -128,15 +133,18 @@ class TextEditorActivity : ComponentActivity() {
         if (accountId < 0 || relPath == null || local == null) return null
         return runCatching {
             val account = Graph.database.accountDao().getById(accountId)
-                ?: throw IllegalStateException("Account not found")
+                ?: throw IllegalStateException(getString(R.string.text_editor_account_not_found))
             ProviderFactory.forAccount(account, "").use { provider ->
                 provider.connect()
                 provider.upload(local, relPath, System.currentTimeMillis())
             }
-        }.exceptionOrNull()?.let { "Couldn't save to the server: ${it.message ?: it.javaClass.simpleName}" }
+        }.exceptionOrNull()?.let {
+            getString(R.string.text_editor_save_server_error, it.message ?: it.javaClass.simpleName)
+        }
     }
 }
 
+/** Renders the text editor screen UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TextEditorScreen(
@@ -187,6 +195,7 @@ private fun TextEditorScreen(
         }
     }
 
+    /** Toggles whether checkbox is enabled and updates dependent state. */
     fun toggleCheckbox(index: Int) {
         note.toggleCheckbox(index)
         // Checking a box in view mode should stick immediately.
@@ -203,7 +212,7 @@ private fun TextEditorScreen(
         scope.launch {
             val error = saveNow(md)
             saving = false
-            Toast.makeText(context, error ?: "Saved", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, error ?: context.getString(R.string.notes_saved), Toast.LENGTH_LONG).show()
             if (error == null && leave) onBack()
         }
     }
@@ -220,23 +229,23 @@ private fun TextEditorScreen(
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = { leave() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
                 actions = {
                     // Shares the text itself: this file may have arrived as another app's
                     // content:// Uri, which we can't legally re-grant to a third app.
                     IconButton(onClick = { ShareUtil.shareText(context, note.markdown, title) }, enabled = loaded) {
-                        Icon(Icons.Filled.Share, contentDescription = "Share")
+                        Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.share))
                     }
                     IconButton(onClick = { preview = !preview }) {
                         Icon(
                             if (preview) Icons.Filled.Edit else Icons.Filled.Visibility,
-                            contentDescription = if (preview) "Edit" else "Preview"
+                            contentDescription = stringResource(if (preview) R.string.edit else R.string.notes_preview)
                         )
                     }
                     IconButton(onClick = { saveFromUi() }, enabled = loaded && !saving) {
-                        Icon(Icons.Filled.Check, contentDescription = "Save")
+                        Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.save))
                     }
                 }
             )

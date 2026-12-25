@@ -108,6 +108,7 @@ object AppUpdater {
         _state.update { if (it.checking || it.downloading) it else it.copy(status = null, available = null) }
     }
 
+    /** Dismisses prompt and clears it from the view state. */
     fun dismissPrompt() {
         _prompt.value?.let { dismissed += it.tag }
         _prompt.value = null

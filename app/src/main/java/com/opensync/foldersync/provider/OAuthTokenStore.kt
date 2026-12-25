@@ -18,6 +18,7 @@ object OAuthTokenStore {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** Persists refresh token for later use. */
     fun saveRefreshToken(accountId: Long, refreshToken: String) {
         if (accountId <= 0L || refreshToken.isBlank()) return
         scope.launch {

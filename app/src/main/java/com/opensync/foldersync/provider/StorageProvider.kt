@@ -32,6 +32,7 @@ interface StorageProvider : Closeable {
     /** Create [relDir] and any missing parents. */
     fun makeDir(relDir: String)
 
+    /** Deletes the requested file through the configured storage provider. */
     fun deleteFile(relPath: String)
 
     /** Delete an (expected empty) directory. */
@@ -55,5 +56,6 @@ interface StorageProvider : Closeable {
      */
     fun upload(src: File, relPath: String, mtime: Long, onProgress: UploadProgress? = null)
 
+    /** Closes the current view and releases associated resources. */
     override fun close()
 }

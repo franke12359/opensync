@@ -20,12 +20,16 @@ typealias UploadProgress = (sent: Long) -> Unit
 internal class ProgressInputStream(input: InputStream, private val onProgress: UploadProgress?) : FilterInputStream(input) {
     private var count = 0L
 
+    /** Reads data from the supplied source. */
     override fun read(): Int = super.read().also { if (it >= 0) advance(1) }
 
+    /** Reads data from the supplied source. */
     override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) advance(it.toLong()) }
 
+    /** Advances the cumulative byte count when callers skip bytes in the stream. */
     override fun skip(n: Long): Long = super.skip(n).also { if (it > 0) advance(it) }
 
+    /** Updates the cumulative count and notifies the optional progress listener. */
     private fun advance(n: Long) {
         count += n
         onProgress?.invoke(count)
@@ -58,13 +62,18 @@ internal fun RequestBody.reportingProgress(onProgress: UploadProgress?, alreadyS
     if (onProgress == null) return this
     val inner = this
     return object : RequestBody() {
+        /** Delegates the media type to the wrapped request body. */
         override fun contentType(): MediaType? = inner.contentType()
+        /** Delegates the byte length to the wrapped request body. */
         override fun contentLength(): Long = inner.contentLength()
+        /** Preserves the wrapped body's one-shot semantics for OkHttp retries. */
         override fun isOneShot(): Boolean = inner.isOneShot()
 
+        /** Writes the body through a counting sink and reports cumulative uploaded bytes. */
         override fun writeTo(sink: BufferedSink) {
             var sent = alreadySent
             val counting = object : ForwardingSink(sink) {
+                /** Forwards bytes to OkHttp's sink before publishing the updated byte count. */
                 override fun write(source: Buffer, byteCount: Long) {
                     super.write(source, byteCount)
                     sent += byteCount

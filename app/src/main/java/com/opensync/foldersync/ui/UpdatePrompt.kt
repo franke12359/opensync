@@ -17,10 +17,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.opensync.foldersync.update.AppUpdater
+import com.opensync.foldersync.R
 import com.opensync.foldersync.update.UpdateChecker
 
 /** Checks for an update at most once per day while the app process is alive. */
@@ -49,16 +51,17 @@ fun UpdatePrompt() {
     val r = release ?: return
     AlertDialog(
         onDismissRequest = { if (!state.downloading) AppUpdater.dismissPrompt() },
-        title = { Text("Update available") },
+        title = { Text(stringResource(R.string.update_available)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("OpenSync ${r.tag.trimStart('v', 'V')} is out. You have ${AppUpdater.currentVersion}.")
+                Text(stringResource(R.string.update_release_available,
+                    r.tag.trimStart('v', 'V'), AppUpdater.currentVersion))
                 if (state.downloading) {
                     LinearProgressIndicator(
                         progress = { state.progress / 100f },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Text("Downloading… ${state.progress}%", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.downloading_percent, state.progress), style = MaterialTheme.typography.labelMedium)
                 }
                 state.downloadError?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -72,10 +75,10 @@ fun UpdatePrompt() {
                     if (UpdateChecker.canInstall(context)) AppUpdater.downloadAndInstall(r)
                     else installSettingsLauncher.launch(UpdateChecker.unknownSourcesIntent(context))
                 }
-            ) { Text(if (state.downloadError != null) "Try again" else "Install") }
+            ) { Text(stringResource(if (state.downloadError != null) R.string.try_again else R.string.install)) }
         },
         dismissButton = {
-            TextButton(enabled = !state.downloading, onClick = { AppUpdater.dismissPrompt() }) { Text("Later") }
+            TextButton(enabled = !state.downloading, onClick = { AppUpdater.dismissPrompt() }) { Text(stringResource(R.string.later)) }
         }
     )
 }

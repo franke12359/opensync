@@ -2,6 +2,8 @@ package com.opensync.foldersync.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import com.opensync.foldersync.ui.common.verticalScrollbar
@@ -34,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavType
@@ -64,6 +67,7 @@ import com.opensync.foldersync.ui.settings.SettingsScreen
 import com.opensync.foldersync.ui.vault.VaultScreen
 import com.opensync.foldersync.update.AppPrefs
 import com.opensync.foldersync.update.AppUpdater
+import com.opensync.foldersync.R
 import kotlinx.coroutines.launch
 
 private data class DrawerEntry(val route: String, val label: String, val icon: ImageVector)
@@ -71,6 +75,7 @@ private data class DrawerEntry(val route: String, val label: String, val icon: I
 /** Top-level destinations whose selection is remembered across app launches. */
 private val PERSISTED_ROUTES = setOf("files", "gallery", "notes", "vault", "pairs", "logs", "accounts", "settings")
 
+/** Renders the app root UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 fun AppRoot() {
     val navController = rememberNavController()
@@ -254,64 +259,66 @@ fun AppRoot() {
     UpdatePrompt()
 }
 
+/** Renders the drawer content UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun DrawerContent(currentRoute: String?, onNavigate: (String) -> Unit) {
     ModalDrawerSheet {
         val scrollState = rememberScrollState()
         Column(Modifier.verticalScrollbar(scrollState).verticalScroll(scrollState)) {
             Row(
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier.fillMaxWidth().padding(24.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("OpenSync", style = MaterialTheme.typography.headlineSmall)
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall)
+                Spacer(Modifier.weight(1f))
                 Text(
-                    AppUpdater.currentVersion,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp)
+                    stringResource(R.string.app_version, AppUpdater.currentVersion),
+                    style = MaterialTheme.typography.headlineSmall
                 )
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            SectionLabel("Browse")
-            DrawerRow("files", "Files", Icons.Filled.Folder, currentRoute, onNavigate)
-            DrawerRow("gallery", "Gallery", Icons.Filled.PhotoLibrary, currentRoute, onNavigate)
-            DrawerRow("notes", "Notes", Icons.Filled.Description, currentRoute, onNavigate)
-            DrawerRow("vault", "Vault", Icons.Filled.Lock, currentRoute, onNavigate)
+            SectionLabel(R.string.browse)
+            DrawerRow("files", R.string.files, Icons.Filled.Folder, currentRoute, onNavigate)
+            DrawerRow("gallery", R.string.gallery, Icons.Filled.PhotoLibrary, currentRoute, onNavigate)
+            DrawerRow("notes", R.string.notes, Icons.Filled.Description, currentRoute, onNavigate)
+            DrawerRow("vault", R.string.vault, Icons.Filled.Lock, currentRoute, onNavigate)
 
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            SectionLabel("Backup")
-            DrawerRow("pairs", "Folder pairs", Icons.Filled.Sync, currentRoute, onNavigate)
-            DrawerRow("logs", "Sync log", Icons.Filled.History, currentRoute, onNavigate)
+            SectionLabel(R.string.backup)
+            DrawerRow("pairs", R.string.folder_pairs, Icons.Filled.Sync, currentRoute, onNavigate)
+            DrawerRow("logs", R.string.sync_log, Icons.Filled.History, currentRoute, onNavigate)
 
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            SectionLabel("Manage")
-            DrawerRow("accounts", "Accounts", Icons.Filled.Cloud, currentRoute, onNavigate)
-            DrawerRow("settings", "Settings", Icons.Filled.Settings, currentRoute, onNavigate)
+            SectionLabel(R.string.manage)
+            DrawerRow("accounts", R.string.accounts, Icons.Filled.Cloud, currentRoute, onNavigate)
+            DrawerRow("settings", R.string.settings, Icons.Filled.Settings, currentRoute, onNavigate)
         }
     }
 }
 
+/** Renders the section label UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
-private fun SectionLabel(text: String) {
+private fun SectionLabel(textRes: Int) {
     Text(
-        text,
+        stringResource(textRes),
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 28.dp, top = 8.dp, bottom = 4.dp)
     )
 }
 
+/** Renders the drawer row UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun DrawerRow(
     route: String,
-    label: String,
+    labelRes: Int,
     icon: ImageVector,
     currentRoute: String?,
     onNavigate: (String) -> Unit
 ) {
     NavigationDrawerItem(
         icon = { Icon(icon, contentDescription = null) },
-        label = { Text(label) },
+        label = { Text(stringResource(labelRes)) },
         selected = currentRoute == route,
         onClick = { onNavigate(route) },
         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)

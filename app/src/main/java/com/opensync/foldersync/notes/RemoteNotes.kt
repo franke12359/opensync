@@ -65,6 +65,7 @@ object RemoteNotes {
     private val prefs get() = AppPrefs(Graph.appContext)
     private val mirrorRoot: File get() = File(Graph.appContext.filesDir, "remote_notes")
 
+    /** Provides the mirror dir result required by the remote notes component. */
     fun mirrorDir(folder: RemoteNotesFolder): File = File(mirrorRoot, folder.id.toString())
 
     // --- the list ---
@@ -77,6 +78,7 @@ object RemoteNotes {
         }
     }.getOrDefault(emptyList())
 
+    /** Persists the value for later use. */
     private fun save(list: List<RemoteNotesFolder>) {
         val arr = JSONArray()
         list.forEach {
@@ -153,6 +155,7 @@ object RemoteNotes {
         byFolder.forEach { (folder, removed) -> requestSync(folder, removed) }
     }
 
+    /** Requests sync from the configured service. */
     fun requestSync(folder: RemoteNotesFolder, removedDirs: List<String> = emptyList()) {
         // A sync that hasn't started yet will see this change too; one carrying removed dirs always runs.
         if (removedDirs.isEmpty() && !queued.add(folder.id)) return
@@ -169,6 +172,7 @@ object RemoteNotes {
         folders().forEach { folder -> lockFor(folder.id).withLock { syncLocked(folder, emptyList()) } }
     }
 
+    /** Synchronizes locked with its remote or local counterpart. */
     private suspend fun syncLocked(folder: RemoteNotesFolder, removedDirs: List<String>) {
         _syncing.update { it + folder.id }
         val outcome = runCatching { sync(folder, removedDirs) }
@@ -181,6 +185,7 @@ object RemoteNotes {
         SingleNoteWidgetProvider.notifyChanged(Graph.appContext)
     }
 
+    /** Provides the lock for result required by the remote notes component. */
     private fun lockFor(id: Long) = locks.getOrPut(id) { Mutex() }
 
     /** Negative, so it can never collide with a real folder pair's sync state. */
@@ -206,6 +211,7 @@ object RemoteNotes {
             ?: throw IllegalStateException("its account no longer exists")
         val mirror = mirrorDir(folder).apply { mkdirs() }
         val pair = syncPair(folder, mirror)
+        /** Produces remote for the remote notes workflow. */
         fun remote() = ProviderFactory.forAccount(account, folder.remoteFolder)
 
         // "Known last time, gone now" is how a deletion is recognised — but a side that is *entirely*
@@ -218,6 +224,7 @@ object RemoteNotes {
             if (mirrorEmpty || remoteEmpty) prevState = emptyList()
         }
 
+        /** Provides the engine result required by the remote notes component. */
         fun engine() = SyncEngine(
             ProviderFactory.forLocal(mirror.absolutePath), remote(), pair, Graph.appContext.cacheDir,
             keepConflictCopies = true // a shared folder: never silently drop someone's edit

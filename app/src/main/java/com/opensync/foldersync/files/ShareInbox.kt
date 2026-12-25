@@ -20,6 +20,8 @@ object ShareInbox {
     private val _request = MutableStateFlow<ShareRequest?>(null)
     val request = _request.asStateFlow()
 
+    /** Provides the post result required by the share inbox component. */
     fun post(request: ShareRequest) { _request.value = request }
+    /** Clears the current value from the current state. */
     fun clear() { _request.value = null }
 }

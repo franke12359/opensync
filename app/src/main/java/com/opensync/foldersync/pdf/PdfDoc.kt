@@ -25,11 +25,13 @@ class PdfDoc private constructor(private val pfd: ParcelFileDescriptor) : Closea
     private val cache = object : LruCache<String, Bitmap>(
         (Runtime.getRuntime().maxMemory() / 6).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     ) {
+        /** Produces size of for the pdf doc workflow. */
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
     val pageCount: Int get() = renderer.pageCount
 
+    /** Renders page using the supplied state. */
     suspend fun renderPage(index: Int, targetWidth: Int): Bitmap {
         val key = "$index@$targetWidth"
         cache.get(key)?.let { return it }
@@ -50,6 +52,7 @@ class PdfDoc private constructor(private val pfd: ParcelFileDescriptor) : Closea
         }
     }
 
+    /** Closes the current view and releases associated resources. */
     override fun close() {
         runCatching { renderer.close() }
         runCatching { pfd.close() }
@@ -57,6 +60,7 @@ class PdfDoc private constructor(private val pfd: ParcelFileDescriptor) : Closea
     }
 
     companion object {
+        /** Opens the current value in the current workflow. */
         fun open(file: File): PdfDoc =
             PdfDoc(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
     }

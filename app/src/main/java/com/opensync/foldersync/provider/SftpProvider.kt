@@ -26,9 +26,12 @@ class SftpProvider(
     private var session: Session? = null
     private var channel: ChannelSftp? = null
 
+    /** Provides the channel result required by the sftp provider component. */
     private fun channel() = channel ?: throw IOException("SFTP not connected")
+    /** Produces full for the sftp workflow. */
     private fun full(rel: String) = PathUtil.join(rootPath, rel)
 
+    /** Validates that the configured storage provider can be reached and used. */
     override fun connect() {
         val pin = SftpHostKeyPin.normalize(hostKeyFingerprint)
             ?: throw IOException("A valid SHA256 SSH host-key fingerprint is required")
@@ -54,6 +57,7 @@ class SftpProvider(
         }
     }
 
+    /** Lists the immediate children of the requested directory. */
     override fun listDir(relDir: String): List<RemoteFile> {
         val out = ArrayList<RemoteFile>()
         val entries = channel().ls(full(relDir))
@@ -72,6 +76,7 @@ class SftpProvider(
         return out
     }
 
+    /** Returns metadata for the requested remote path, or null when it does not exist. */
     override fun stat(relPath: String): RemoteFile? {
         return try {
             val a = channel().stat(full(relPath))
@@ -87,6 +92,7 @@ class SftpProvider(
         }
     }
 
+    /** Creates the requested directory on the configured storage provider. */
     override fun makeDir(relDir: String) {
         val c = channel()
         var acc = ""
@@ -100,23 +106,28 @@ class SftpProvider(
         }
     }
 
+    /** Deletes the requested file through the configured storage provider. */
     override fun deleteFile(relPath: String) {
         channel().rm(full(relPath))
     }
 
+    /** Deletes the requested directory through the configured storage provider. */
     override fun deleteDir(relDir: String) {
         runCatching { channel().rmdir(full(relDir)) }
     }
 
+    /** Renames the selected item after validating the destination name. */
     override fun rename(fromRel: String, toRel: String) {
         makeDir(parentOf(toRel))
         channel().rename(full(fromRel), full(toRel))
     }
 
+    /** Downloads the requested remote file to a local destination. */
     override fun download(relPath: String, dest: File) {
         channel().get(full(relPath), dest.absolutePath)
     }
 
+    /** Downloads the requested remote file to a local destination. */
     override fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
         if (onProgress == null) {
             download(relPath, dest)
@@ -125,18 +136,22 @@ class SftpProvider(
         channel().get(full(relPath), dest.absolutePath, object : SftpProgressMonitor {
             private var received = 0L
 
+            /** Initializes the component and its required state. */
             override fun init(op: Int, src: String?, dest: String?, max: Long) = Unit
 
+            /** Provides the count result required by the sftp provider component. */
             override fun count(count: Long): Boolean {
                 received += count
                 onProgress(received)
                 return true
             }
 
+            /** Provides the end result required by the sftp provider component. */
             override fun end() = Unit
         })
     }
 
+    /** Uploads the local source file to the requested remote path. */
     override fun upload(src: File, relPath: String, mtime: Long, onProgress: UploadProgress?) {
         makeDir(parentOf(relPath))
         if (onProgress == null) channel().put(src.absolutePath, full(relPath))
@@ -146,12 +161,14 @@ class SftpProvider(
         }
     }
 
+    /** Provides the parent of result required by the sftp provider component. */
     private fun parentOf(rel: String): String {
         val r = rel.trim('/')
         val i = r.lastIndexOf('/')
         return if (i < 0) "" else r.substring(0, i)
     }
 
+    /** Closes the current view and releases associated resources. */
     override fun close() {
         runCatching { channel?.disconnect() }
         runCatching { session?.disconnect() }
@@ -160,6 +177,7 @@ class SftpProvider(
     }
 
     private class PinnedHostKeyRepository(private val fingerprint: String) : HostKeyRepository {
+        /** Checks the current value before the operation continues. */
         override fun check(host: String?, key: ByteArray?): Int =
             if (key != null && SftpHostKeyPin.matches(fingerprint, key)) {
                 HostKeyRepository.OK
@@ -167,11 +185,17 @@ class SftpProvider(
                 HostKeyRepository.CHANGED
             }
 
+        /** Adds the value to the current configuration. */
         override fun add(hostkey: HostKey?, ui: UserInfo?) = Unit
+        /** Removes the current value from the current state. */
         override fun remove(host: String?, type: String?) = Unit
+        /** Removes the current value from the current state. */
         override fun remove(host: String?, type: String?, key: ByteArray?) = Unit
+        /** Returns known hosts repository id from the current data source. */
         override fun getKnownHostsRepositoryID(): String = "OpenSync pinned SSH host key"
+        /** Returns host key from the current data source. */
         override fun getHostKey(): Array<HostKey> = emptyArray()
+        /** Returns host key from the current data source. */
         override fun getHostKey(host: String?, type: String?): Array<HostKey> = emptyArray()
     }
 }

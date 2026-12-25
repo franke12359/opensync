@@ -5,10 +5,10 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -68,6 +68,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.opensync.foldersync.ui.theme.OpenSyncTheme
@@ -100,7 +101,8 @@ import androidx.compose.ui.graphics.ColorMatrix as ComposeColorMatrix
  * Reachable internally (edit_path extra) and as a system image editor (ACTION_EDIT). A photo the
  * gallery downloaded from one of the user's accounts is saved back to that account (see EditUpload.kt).
  */
-class PhotoEditorActivity : ComponentActivity() {
+class PhotoEditorActivity : AppCompatActivity() {
+    /** Initializes the component and restores state provided by the Android lifecycle. */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -117,11 +119,11 @@ class PhotoEditorActivity : ComponentActivity() {
     }
 }
 
-private enum class PhotoTool(val label: String, val icon: ImageVector) {
-    TRANSFORM("Transform", Icons.Filled.Crop),
-    FILTERS("Filters", Icons.Filled.PhotoFilter),
-    TONE("Tone", Icons.Filled.Tune),
-    DECORATE("Decorate", Icons.Filled.EmojiEmotions)
+private enum class PhotoTool(val icon: ImageVector) {
+    TRANSFORM(Icons.Filled.Crop),
+    FILTERS(Icons.Filled.PhotoFilter),
+    TONE(Icons.Filled.Tune),
+    DECORATE(Icons.Filled.EmojiEmotions)
 }
 
 /** The preview works on a copy this big (longer side); the save starts again from the full image. */
@@ -137,6 +139,7 @@ private data class PreviewKey(
     val tone: ToneEdits
 )
 
+/** Renders the photo editor screen UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun PhotoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
@@ -157,6 +160,7 @@ private fun PhotoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
     var edits by remember { mutableStateOf(PhotoEdits()) }
     val history = remember { EditHistory<PhotoEdits>() }
     var historyVersion by remember { mutableIntStateOf(0) }
+    /** Updates the current value and publishes the resulting state. */
     fun update(new: PhotoEdits, key: Any? = null) {
         if (new == edits) return
         history.record(edits, key)
@@ -227,10 +231,12 @@ private fun PhotoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
     LaunchedEffect(saving) { view.keepScreenOn = saving }
     BackHandler(enabled = saving) {}
     BackHandler(enabled = !saving && edits.modified) { showDiscard = true }
+    /** Closes the current value and releases any associated resources for. */
     fun close() {
         if (edits.modified) showDiscard = true else onClose()
     }
 
+    /** Persists the value for later use. */
     fun save(overwrite: Boolean, size: PhotoSize) {
         showSave = false
         saving = true
@@ -255,12 +261,20 @@ private fun PhotoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
                 if (saved.uploadError != null) {
                     uploadFailure = saved // closes once the user has read it
                 } else {
-                    Toast.makeText(context, saved.message(if (overwrite) "Photo" else "Copy", cloud), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        saved.message(
+                            context.getString(if (overwrite) R.string.media_photo else R.string.copy),
+                            cloud
+                        ) { id, args -> context.getString(id, *args.toTypedArray()) },
+                        Toast.LENGTH_SHORT
+                    ).show()
                     onClose()
                 }
             }.onFailure {
-                val why = if (it is OutOfMemoryError) "not enough memory" else it.message ?: it.javaClass.simpleName
-                Toast.makeText(context, "Couldn't save: $why", Toast.LENGTH_LONG).show()
+                val why = if (it is OutOfMemoryError) context.getString(R.string.media_not_enough_memory)
+                else it.message ?: it.javaClass.simpleName
+                Toast.makeText(context, context.getString(R.string.media_save_failed, why), Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -275,13 +289,15 @@ private fun PhotoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
             Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { close() }, enabled = !saving) { Icon(Icons.Filled.Close, "Close", tint = Color.White) }
+            IconButton(onClick = { close() }, enabled = !saving) {
+                Icon(Icons.Filled.Close, stringResource(R.string.close), tint = Color.White)
+            }
             Spacer(Modifier.weight(1f))
             IconButton(onClick = { history.undo(edits)?.let { edits = it; historyVersion++ } }, enabled = canUndo && !saving) {
-                Icon(Icons.AutoMirrored.Filled.Undo, "Undo", tint = if (canUndo) Color.White else Color.Gray)
+                Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.undo), tint = if (canUndo) Color.White else Color.Gray)
             }
             IconButton(onClick = { history.redo(edits)?.let { edits = it; historyVersion++ } }, enabled = canRedo && !saving) {
-                Icon(Icons.AutoMirrored.Filled.Redo, "Redo", tint = if (canRedo) Color.White else Color.Gray)
+                Icon(Icons.AutoMirrored.Filled.Redo, stringResource(R.string.redo), tint = if (canRedo) Color.White else Color.Gray)
             }
             // Hold to see the original.
             Box(
@@ -295,18 +311,18 @@ private fun PhotoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
                 ),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Filled.Compare, "Hold to compare with the original", tint = if (canCompare) Color.White else Color.Gray)
+                Icon(Icons.Filled.Compare, stringResource(R.string.media_compare_original), tint = if (canCompare) Color.White else Color.Gray)
             }
             IconButton(
                 onClick = { update(PhotoEdits()); aspect = null; selectedDecoration = null },
                 enabled = edits.modified && !saving
             ) {
-                Icon(Icons.Filled.Refresh, "Revert all edits", tint = if (edits.modified) Color.White else Color.Gray)
+                Icon(Icons.Filled.Refresh, stringResource(R.string.media_revert_edits), tint = if (edits.modified) Color.White else Color.Gray)
             }
             TextButton(onClick = { showSave = true }, enabled = edits.modified && !saving && source != null) {
                 Icon(Icons.Filled.Save, null, tint = if (edits.modified) Color.White else Color.Gray)
                 Spacer(Modifier.width(6.dp))
-                Text("Save", color = if (edits.modified) Color.White else Color.Gray)
+                Text(stringResource(R.string.save), color = if (edits.modified) Color.White else Color.Gray)
             }
         }
 
@@ -315,7 +331,7 @@ private fun PhotoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
             val shown = if (comparing) base else preview
             when {
                 loaded == null -> CircularProgressIndicator(color = Color.White)
-                base == null -> Text("Couldn't open this photo", color = Color(0xFFBBBBBB))
+                base == null -> Text(stringResource(R.string.media_open_photo_failed), color = Color(0xFFBBBBBB))
                 shown == null -> CircularProgressIndicator(color = Color.White)
                 else -> {
                     val image = remember(shown) { shown.asImageBitmap() }
@@ -357,7 +373,7 @@ private fun PhotoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
             }
             if (comparing) {
                 Text(
-                    "Original",
+                    stringResource(R.string.media_original),
                     color = Color.White,
                     fontSize = 12.sp,
                     modifier = Modifier.align(Alignment.TopCenter).clip(RoundedCornerShape(12.dp))
@@ -372,7 +388,8 @@ private fun PhotoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
                     contentAlignment = Alignment.Center
                 ) {
                     // Making the photo has no steps to count, so its bar just moves.
-                    if (uploading) UploadProgressBar(cloud, upload) else SaveProgress("Saving…", fraction = null)
+                    if (uploading) UploadProgressBar(cloud, upload)
+                    else SaveProgress(stringResource(R.string.saving_ellipsis), fraction = null)
                 }
             }
         }
@@ -441,7 +458,21 @@ private fun PhotoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
                     onClearStrokes = { update(edits.copy(strokes = emptyList())) }
                 )
             }
-            EditorToolBar(PhotoTool.entries, tool, { it.label }, { it.icon }) {
+            EditorToolBar(
+                PhotoTool.entries,
+                tool,
+                { selected ->
+                    stringResource(
+                        when (selected) {
+                            PhotoTool.TRANSFORM -> R.string.media_transform
+                            PhotoTool.FILTERS -> R.string.media_filters
+                            PhotoTool.TONE -> R.string.media_tone
+                            PhotoTool.DECORATE -> R.string.media_decorate
+                        }
+                    )
+                },
+                { it.icon }
+            ) {
                 tool = it
                 selectedDecoration = null
             }
@@ -473,23 +504,23 @@ private fun PhotoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
         val chosen = if (saveSize in options) saveSize else PHOTO_SIZES.first()
         AlertDialog(
             onDismissRequest = { showSave = false },
-            title = { Text("Save edited photo") },
+            title = { Text(stringResource(R.string.media_save_photo_title)) },
             text = {
                 Column {
                     Text(
                         when {
                             source.cloud != null && source.canOverwrite ->
-                                "Overwrite the original on ${source.cloud.accountName}, or keep it and save a copy next to it?"
+                                context.getString(R.string.media_photo_cloud_overwrite, source.cloud.accountName)
                             source.cloud != null ->
-                                "This kind of image can't be written back, so the edit is uploaded to ${source.cloud.accountName} as a new JPEG next to the original."
-                            source.canOverwrite -> "Overwrite the original, or keep it and save a copy?"
-                            source.inAppStorage -> "This photo was downloaded to edit it, so the edit is saved as a new photo in Pictures/OpenSync."
-                            else -> "This kind of image can't be written back, so the edit is saved as a new JPEG; the original is kept."
+                                context.getString(R.string.media_photo_cloud_new_jpeg, source.cloud.accountName)
+                            source.canOverwrite -> context.getString(R.string.media_photo_overwrite_or_copy)
+                            source.inAppStorage -> context.getString(R.string.media_photo_downloaded)
+                            else -> context.getString(R.string.media_photo_new_jpeg)
                         }
                     )
                     if (options.size > 1) {
                         Spacer(Modifier.height(12.dp))
-                        Text("Size", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.media_size), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             options.forEach { s ->
                                 val sel = s == chosen
@@ -501,7 +532,17 @@ private fun PhotoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
                                         .padding(horizontal = 8.dp, vertical = 6.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Text(s.label, fontSize = 13.sp)
+                                    Text(
+                                        stringResource(
+                                            when (s.longSide) {
+                                                null -> R.string.media_original
+                                                2560 -> R.string.media_large
+                                                1600 -> R.string.media_medium
+                                                else -> R.string.media_small
+                                            }
+                                        ),
+                                        fontSize = 13.sp
+                                    )
                                     Text("$w×$h", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
@@ -509,10 +550,14 @@ private fun PhotoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { save(false, chosen) }) { Text("Save copy") } },
+            confirmButton = {
+                TextButton(onClick = { save(false, chosen) }) { Text(stringResource(R.string.media_save_copy)) }
+            },
             dismissButton = {
-                if (source.canOverwrite) TextButton(onClick = { save(true, chosen) }) { Text("Overwrite") }
-                else TextButton(onClick = { showSave = false }) { Text("Cancel") }
+                if (source.canOverwrite) TextButton(onClick = { save(true, chosen) }) {
+                    Text(stringResource(R.string.media_overwrite))
+                }
+                else TextButton(onClick = { showSave = false }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }
@@ -524,10 +569,14 @@ private fun PhotoEditorScreen(uri: Uri, cloud: CloudOrigin?, onSaved: () -> Unit
     if (showDiscard) {
         AlertDialog(
             onDismissRequest = { showDiscard = false },
-            title = { Text("Discard your edits?") },
-            text = { Text("The photo stays as it was.") },
-            confirmButton = { TextButton(onClick = { showDiscard = false; onClose() }) { Text("Discard") } },
-            dismissButton = { TextButton(onClick = { showDiscard = false }) { Text("Keep editing") } }
+            title = { Text(stringResource(R.string.media_discard_edits)) },
+            text = { Text(stringResource(R.string.media_photo_unchanged)) },
+            confirmButton = {
+                TextButton(onClick = { showDiscard = false; onClose() }) { Text(stringResource(R.string.media_discard)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscard = false }) { Text(stringResource(R.string.media_keep_editing)) }
+            }
         )
     }
 }

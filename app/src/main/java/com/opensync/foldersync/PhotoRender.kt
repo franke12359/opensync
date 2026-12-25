@@ -47,6 +47,7 @@ internal data class PhotoSource(
     val canOverwrite get() = format != null && (cloud != null || !inAppStorage)
 }
 
+/** Reads photo source from the supplied source. */
 internal fun readPhotoSource(context: Context, uri: Uri, cloud: CloudOrigin?): PhotoSource {
     val name = if (uri.scheme == "file") uri.path?.let { File(it).name } else runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
@@ -77,12 +78,14 @@ private val SIDEWAYS_ORIENTATIONS = setOf(
     ExifInterface.ORIENTATION_TRANSVERSE
 )
 
+/** Provides the sample for result required by the photo render component. */
 private fun sampleFor(w: Int, h: Int, maxDim: Int, maxPixels: Long): Int {
     var sample = 1
     while (max(w, h) / sample > maxDim || (w.toLong() / sample) * (h.toLong() / sample) > maxPixels) sample *= 2
     return sample
 }
 
+/** Reads orientation from the supplied source. */
 private fun readOrientation(context: Context, uri: Uri): Int = runCatching {
     context.contentResolver.openInputStream(uri)?.use {
         ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
@@ -102,6 +105,7 @@ internal fun decodeUpright(context: Context, uri: Uri, maxDim: Int = Int.MAX_VAL
     return applyExif(bmp, readOrientation(context, uri))
 }
 
+/** Applies exif to the current state. */
 private fun applyExif(bmp: Bitmap, orientation: Int): Bitmap {
     val m = Matrix()
     when (orientation) {
@@ -145,6 +149,7 @@ internal fun applyTransform(src: Bitmap, e: PhotoEdits): Bitmap {
     return out
 }
 
+/** Provides the crop bitmap result required by the photo render component. */
 internal fun cropBitmap(src: Bitmap, c: NormRect): Bitmap {
     if (c.isFull) return src
     val (x, y, w, h) = cropPixels(c, src.width, src.height)
@@ -290,8 +295,10 @@ internal suspend fun renderLook(src: Bitmap, tone: ToneEdits, matrix: FloatArray
     return out
 }
 
+/** Converts the current value to 255. */
 private fun to255(v: Float): Int = (v * 255f + 0.5f).toInt().coerceIn(0, 255)
 
+/** Provides the smoothstep result required by the photo render component. */
 private fun smoothstep(e0: Float, e1: Float, x: Float): Float {
     val t = ((x - e0) / (e1 - e0)).coerceIn(0f, 1f)
     return t * t * (3f - 2f * t)
@@ -398,6 +405,7 @@ internal suspend fun saveEditedPhoto(
     }
 }
 
+/** Provides the compress format result required by the photo render component. */
 @Suppress("DEPRECATION")
 private fun compressFormat(f: PhotoFormat): Bitmap.CompressFormat = when (f) {
     PhotoFormat.JPEG -> Bitmap.CompressFormat.JPEG
@@ -417,6 +425,7 @@ private val KEPT_EXIF_TAGS = arrayOf(
     "GPSTimeStamp", "GPSDateStamp", "GPSProcessingMethod", "GPSImgDirectionRef", "GPSImgDirection", "GPSSpeedRef", "GPSSpeed"
 )
 
+/** Copies exif to the requested destination. */
 private fun copyExif(context: Context, uri: Uri, target: File, width: Int, height: Int) {
     runCatching {
         val src = context.contentResolver.openInputStream(uri)?.use { ExifInterface(it) } ?: return

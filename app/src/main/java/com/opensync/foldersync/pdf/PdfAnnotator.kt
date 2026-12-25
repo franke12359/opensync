@@ -31,12 +31,14 @@ data class PageAnnotations(
     val strokes: List<AnnotStroke> = emptyList(),
     val texts: List<AnnotText> = emptyList()
 ) {
+    /** Reports whether empty is true in the current context. */
     fun isEmpty(): Boolean = strokes.isEmpty() && texts.isEmpty()
 }
 
 /** Flattens ink / highlighter / text annotations onto a PDF (burned into the page content). */
 object PdfAnnotator {
 
+    /** Persists the value for later use. */
     suspend fun save(src: File, dest: File, byPage: Map<Int, PageAnnotations>) =
         withContext(Dispatchers.IO) {
             PDDocument.load(src).use { doc ->
@@ -57,6 +59,7 @@ object PdfAnnotator {
             }
         }
 
+    /** Draws stroke onto the supplied canvas. */
     private fun drawStroke(cs: PDPageContentStream, s: AnnotStroke, w: Float, h: Float) {
         val c = s.colorArgb
         cs.setStrokingColor(Color.red(c), Color.green(c), Color.blue(c))
@@ -81,6 +84,7 @@ object PdfAnnotator {
         }
     }
 
+    /** Draws text onto the supplied canvas. */
     private fun drawText(cs: PDPageContentStream, t: AnnotText, w: Float, h: Float) {
         val c = t.colorArgb
         cs.setNonStrokingColor(Color.red(c), Color.green(c), Color.blue(c))

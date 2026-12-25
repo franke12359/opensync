@@ -28,8 +28,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.opensync.foldersync.R
 import com.opensync.foldersync.notes.ExportFormat
 import com.opensync.foldersync.notes.NoteExport
 import com.opensync.foldersync.notes.NoteExporter
@@ -44,12 +46,14 @@ class ExportSource(val title: String, val markdown: String, val baseDir: File?)
 
 /** "Save to…" with the MIME type and file name chosen per export, which the stock contract can't do. */
 private object CreateTypedDocument : ActivityResultContract<Pair<String, String>, Uri?>() {
+    /** Creates intent from the supplied inputs. */
     override fun createIntent(context: Context, input: Pair<String, String>) =
         Intent(Intent.ACTION_CREATE_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType(input.first)
             .putExtra(Intent.EXTRA_TITLE, input.second)
 
+    /** Parses result from its encoded representation. */
     override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
         if (resultCode == Activity.RESULT_OK) intent?.data else null
 }
@@ -76,18 +80,26 @@ fun NoteExportDialog(source: () -> ExportSource, onDismiss: () -> Unit) {
                 val bytes = NoteExporter.render(format, src.title, src.markdown, src.baseDir)
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
-                        ?: error("Couldn't open the file")
+                        ?: error(context.getString(R.string.notes_write_file_failed))
                 }
             }.isSuccess
             busy = false
-            Toast.makeText(context, if (ok) "Exported as ${format.label}" else "Couldn't export this note", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                context,
+                if (ok) context.getString(
+                    R.string.notes_exported_as,
+                    context.getString(exportFormatLabelResource(format))
+                )
+                else context.getString(R.string.notes_export_failed),
+                Toast.LENGTH_LONG
+            ).show()
             if (ok) onDismiss()
         }
     }
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("Export note") },
+        title = { Text(stringResource(R.string.notes_export_note)) },
         text = {
             Column(Modifier.selectableGroup()) {
                 ExportFormat.entries.forEach { f ->
@@ -99,11 +111,18 @@ fun NoteExportDialog(source: () -> ExportSource, onDismiss: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         RadioButton(selected = format == f, onClick = null, enabled = !busy)
-                        Text("${f.label}  ", modifier = Modifier.padding(start = 12.dp))
+                        Text(
+                            stringResource(exportFormatLabelResource(f)) + "  ",
+                            modifier = Modifier.padding(start = 12.dp)
+                        )
                         Text(".${f.ext}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (busy) Text("Exporting…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                if (busy) Text(
+                    stringResource(R.string.notes_exporting),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
             }
         },
         confirmButton = {
@@ -118,14 +137,14 @@ fun NoteExportDialog(source: () -> ExportSource, onDismiss: () -> Unit) {
                         }.getOrNull()
                         busy = false
                         if (file == null) {
-                            Toast.makeText(context, "Couldn't export this note", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, R.string.notes_export_failed, Toast.LENGTH_LONG).show()
                         } else {
                             ShareUtil.shareFiles(context, listOf(file))
                             onDismiss()
                         }
                     }
                 }
-            ) { Text("Share") }
+            ) { Text(stringResource(R.string.share)) }
         },
         dismissButton = {
             TextButton(
@@ -138,10 +157,19 @@ fun NoteExportDialog(source: () -> ExportSource, onDismiss: () -> Unit) {
                         .onFailure {
                             pending = null
                             busy = false
-                            Toast.makeText(context, "No app here can save files", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, R.string.notes_no_app_save_file, Toast.LENGTH_LONG).show()
                         }
                 }
-            ) { Text("Save to…") }
+            ) { Text(stringResource(R.string.notes_save_to)) }
         }
     )
+}
+
+/** Exports format label resource to the requested destination. */
+private fun exportFormatLabelResource(format: ExportFormat): Int = when (format) {
+    ExportFormat.PDF -> R.string.notes_format_pdf
+    ExportFormat.DOCX -> R.string.notes_format_word_document
+    ExportFormat.HTML -> R.string.notes_format_web_page
+    ExportFormat.TXT -> R.string.notes_format_plain_text
+    ExportFormat.MD -> R.string.notes_format_markdown
 }

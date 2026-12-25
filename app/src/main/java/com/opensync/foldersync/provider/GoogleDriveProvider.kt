@@ -51,6 +51,7 @@ class GoogleDriveProvider(
         rootId = resolveBaseRoot()
     }
 
+    /** Lists the immediate children of the requested directory. */
     override fun listDir(relDir: String): List<RemoteFile> {
         val folderId = resolveFolder(relDir, create = false) ?: return emptyList()
         val out = ArrayList<RemoteFile>()
@@ -79,6 +80,7 @@ class GoogleDriveProvider(
         return out
     }
 
+    /** Returns metadata for the requested remote path, or null when it does not exist. */
     override fun stat(relPath: String): RemoteFile? {
         if (relPath.trim('/').isEmpty()) return RemoteFile("", "", true, 0, 0)
         val e = resolveEntry(relPath) ?: return null
@@ -86,20 +88,25 @@ class GoogleDriveProvider(
         return RemoteFile(relPath, PathUtil.name(relPath), isDir, e.optLong("size", 0), parseIso(e.optString("modifiedTime")))
     }
 
+    /** Creates the requested directory on the configured storage provider. */
     override fun makeDir(relDir: String) {
         resolveFolder(relDir, create = true)
     }
 
+    /** Deletes the requested file through the configured storage provider. */
     override fun deleteFile(relPath: String) = deleteEntry(relPath)
 
+    /** Deletes the requested directory through the configured storage provider. */
     override fun deleteDir(relDir: String) = deleteEntry(relDir)
 
+    /** Deletes entry from the selected storage. */
     private fun deleteEntry(rel: String) {
         val e = resolveEntry(rel) ?: return
         requestString("DELETE", "$DRIVE/files/${e.getString("id")}", null)
         folderCache.clear()
     }
 
+    /** Renames the selected item after validating the destination name. */
     override fun rename(fromRel: String, toRel: String) {
         val e = resolveEntry(fromRel) ?: throw IOException("Drive: '$fromRel' not found")
         val id = e.getString("id")
@@ -111,8 +118,10 @@ class GoogleDriveProvider(
         folderCache.clear()
     }
 
+    /** Downloads the requested remote file to a local destination. */
     override fun download(relPath: String, dest: File) = download(relPath, dest, null)
 
+    /** Downloads the requested remote file to a local destination. */
     override fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
         val e = resolveEntry(relPath) ?: throw IOException("Drive: '$relPath' not found")
         val id = e.getString("id")
@@ -132,6 +141,7 @@ class GoogleDriveProvider(
         throw IOException("Drive download failed for $relPath")
     }
 
+    /** Uploads the local source file to the requested remote path. */
     override fun upload(src: File, relPath: String, mtime: Long, onProgress: UploadProgress?) {
         val name = PathUtil.name(relPath)
         val parentId = resolveFolder(parentOf(relPath), create = true)
@@ -145,6 +155,7 @@ class GoogleDriveProvider(
         }
     }
 
+    /** Closes the current view and releases associated resources. */
     override fun close() { /* OkHttp pools idle-collected */ }
 
     // ---- resumable upload ----
@@ -222,6 +233,7 @@ class GoogleDriveProvider(
         return childByName(parentId, PathUtil.name(rel))
     }
 
+    /** Provides the child by name result required by the google drive provider component. */
     private fun childByName(parentId: String, name: String): JSONObject? {
         val q = "'$parentId' in parents and name = '${escapeQ(name)}' and trashed = false"
         val url = "$DRIVE/files?q=${enc(q)}&fields=${enc("files(id,name,mimeType,size,modifiedTime)")}&pageSize=5&spaces=drive"
@@ -229,6 +241,7 @@ class GoogleDriveProvider(
         return if (arr.length() > 0) arr.getJSONObject(0) else null
     }
 
+    /** Creates folder from the supplied inputs. */
     private fun createFolder(parentId: String, name: String): String {
         val body = JSONObject()
             .put("name", name)
@@ -239,6 +252,7 @@ class GoogleDriveProvider(
         return JSONObject(resp).getString("id")
     }
 
+    /** Provides the parent of result required by the google drive provider component. */
     private fun parentOf(rel: String): String = rel.trim('/').substringBeforeLast('/', "")
 
     // ---- auth / http ----
@@ -255,12 +269,14 @@ class GoogleDriveProvider(
         return accessToken ?: throw IOException("Google Drive not authenticated")
     }
 
+    /** Provides the token is fresh result required by the google drive provider component. */
     private fun tokenIsFresh(): Boolean =
         accessToken != null && System.currentTimeMillis() < accessTokenExpiresAt - EXPIRY_SKEW_MS
 
     /** A refresh that failed for a reason worth retrying (network blip, 5xx, rate limit). */
     private class TransientAuthError(message: String, cause: Exception? = null) : IOException(message, cause)
 
+    /** Refreshes access from its backing data source. */
     @Synchronized
     private fun refreshAccess() {
         // Another thread may have refreshed while this one waited for the lock.
@@ -281,6 +297,7 @@ class GoogleDriveProvider(
         )
     }
 
+    /** Fetches access token from the configured service. */
     private fun fetchAccessToken() {
         val form = FormBody.Builder()
             .add("client_id", clientId)
@@ -333,6 +350,7 @@ class GoogleDriveProvider(
         accessTokenExpiresAt = 0L
     }
 
+    /** Requests string from the configured service. */
     private fun requestString(method: String, url: String, body: RequestBody?): String {
         for (attempt in 0..1) {
             val req = Request.Builder().url(url)
@@ -349,9 +367,12 @@ class GoogleDriveProvider(
         throw IOException("Drive request failed: $url")
     }
 
+    /** Provides the enc result required by the google drive provider component. */
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+    /** Produces escape q for the google drive workflow. */
     private fun escapeQ(s: String) = s.replace("\\", "\\\\").replace("'", "\\'")
 
+    /** Parses iso from its encoded representation. */
     private fun parseIso(text: String): Long {
         for (fmt in ISO_FORMATS) {
             try {

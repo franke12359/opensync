@@ -20,6 +20,7 @@ object CryptoManager {
     private const val IV_LEN = 12
     private const val TAG_BITS = 128
 
+    /** Provides the secret key result required by the crypto manager component. */
     private fun secretKey(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
@@ -38,6 +39,7 @@ object CryptoManager {
         return generator.generateKey()
     }
 
+    /** Encrypts the data before it is persisted. */
     fun encrypt(plain: String): String {
         if (plain.isEmpty()) return ""
         val cipher = Cipher.getInstance(TRANSFORM)
@@ -50,6 +52,7 @@ object CryptoManager {
         return Base64.encodeToString(out, Base64.NO_WRAP)
     }
 
+    /** Decrypts the data before it is consumed. */
     fun decrypt(enc: String): String {
         if (enc.isEmpty()) return ""
         return try {

@@ -19,8 +19,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.opensync.foldersync.Graph
+import com.opensync.foldersync.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -49,6 +52,7 @@ private data class DetailsExtra(
     val itemCount: Int? = null
 )
 
+/** Renders the file details dialog UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 fun FileDetailsDialog(info: DetailsInfo, onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -61,22 +65,23 @@ fun FileDetailsDialog(info: DetailsInfo, onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
         title = { Text(info.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DetailRow("Type", info.typeLabel)
-                if (!info.isDirectory && size != null) DetailRow("Size", formatBytes(size))
-                extra?.itemCount?.let { DetailRow("Contains", "$it item(s)") }
-                extra?.dimensions?.let { DetailRow("Dimensions", it) }
-                extra?.duration?.let { DetailRow("Duration", it) }
-                info.location?.let { DetailRow("Location", it) }
-                if (modified != null && modified > 0) DetailRow("Modified", formatDate(modified))
+                DetailRow(stringResource(R.string.detail_type), info.typeLabel)
+                if (!info.isDirectory && size != null) DetailRow(stringResource(R.string.detail_size), formatBytes(size))
+                extra?.itemCount?.let { DetailRow(stringResource(R.string.detail_contains), stringResource(R.string.detail_item_count, it)) }
+                extra?.dimensions?.let { DetailRow(stringResource(R.string.detail_dimensions), it) }
+                extra?.duration?.let { DetailRow(stringResource(R.string.detail_duration), it) }
+                info.location?.let { DetailRow(stringResource(R.string.detail_location), it) }
+                if (modified != null && modified > 0) DetailRow(stringResource(R.string.detail_modified), formatDate(modified))
             }
         }
     )
 }
 
+/** Renders the detail row UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun DetailRow(label: String, value: String) {
     Row {
@@ -92,13 +97,14 @@ private fun DetailRow(label: String, value: String) {
 
 /** Friendly type label from a filename (or "Folder"). */
 fun fileTypeLabel(name: String, isDirectory: Boolean): String {
-    if (isDirectory) return "Folder"
+    if (isDirectory) return Graph.appContext.getString(R.string.file_type_folder)
     val ext = name.substringAfterLast('.', "").lowercase()
-    if (ext.isEmpty()) return "File"
+    if (ext.isEmpty()) return Graph.appContext.getString(R.string.file_type_file)
     val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
     return if (mime != null) "${ext.uppercase()} · $mime" else "${ext.uppercase()} file"
 }
 
+/** Loads extra into the current state. */
 private fun loadExtra(context: Context, info: DetailsInfo): DetailsExtra {
     if (info.isDirectory) {
         val count = info.localPath?.let { runCatching { File(it).listFiles()?.size }.getOrNull() }
@@ -148,6 +154,7 @@ private fun loadExtra(context: Context, info: DetailsInfo): DetailsExtra {
     return DetailsExtra(size = size, modified = modified, dimensions = dimensions, duration = duration)
 }
 
+/** Opens stream in the current workflow. */
 private fun openStream(context: Context, file: File?, uri: Uri?) =
     when {
         file != null -> file.inputStream()
@@ -155,6 +162,7 @@ private fun openStream(context: Context, file: File?, uri: Uri?) =
         else -> null
     }
 
+/** Formats bytes for display or transport. */
 private fun formatBytes(bytes: Long): String {
     val human = when {
         bytes >= 1_000_000_000 -> "%.2f GB".format(bytes / 1_000_000_000.0)
@@ -165,6 +173,7 @@ private fun formatBytes(bytes: Long): String {
     return if (bytes >= 1_000) "$human (${"%,d".format(bytes)} bytes)" else human
 }
 
+/** Formats duration for display or transport. */
 private fun formatDuration(ms: Long): String {
     val totalSec = ms / 1000
     val h = totalSec / 3600
@@ -173,5 +182,6 @@ private fun formatDuration(ms: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
 
+/** Formats date for display or transport. */
 private fun formatDate(millis: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(millis))

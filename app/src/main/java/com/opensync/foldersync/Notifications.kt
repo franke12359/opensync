@@ -11,6 +11,7 @@ object Notifications {
     const val CHANNEL_SYNC = "sync"
     const val PROGRESS_ID_BASE = 1000
 
+    /** Creates channels from the supplied inputs. */
     fun createChannels(context: Context) {
         val mgr = context.getSystemService(NotificationManager::class.java) ?: return
         val channel = NotificationChannel(
@@ -24,6 +25,7 @@ object Notifications {
         mgr.createNotificationChannel(channel)
     }
 
+    /** Provides the progress result required by the notifications component. */
     fun progress(
         context: Context,
         title: String,

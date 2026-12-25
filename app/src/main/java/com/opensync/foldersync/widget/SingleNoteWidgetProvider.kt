@@ -18,10 +18,12 @@ import java.io.File
 /** Home-screen widget pinned to a single note chosen at placement (SingleNoteWidgetConfigActivity). */
 class SingleNoteWidgetProvider : AppWidgetProvider() {
 
+    /** Handles the receive callback and updates the associated component state. */
     override fun onReceive(context: Context, intent: Intent) {
         if (!WidgetNotes.handleRefresh(context, intent)) super.onReceive(context, intent)
     }
 
+    /** Handles the update callback and updates the associated component state. */
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         for (id in ids) render(context, manager, id)
         NotesSyncWorker.reschedule(context)
@@ -33,6 +35,7 @@ class SingleNoteWidgetProvider : AppWidgetProvider() {
         for (id in ids) prefs.removeSingleNoteWidget(id)
     }
 
+    /** Handles the disabled callback and updates the associated component state. */
     override fun onDisabled(context: Context) = NotesSyncWorker.reschedule(context)
 
     companion object {
@@ -45,6 +48,7 @@ class SingleNoteWidgetProvider : AppWidgetProvider() {
             for (id in ids) render(context, manager, id)
         }
 
+        /** Renders the content using the supplied state. */
         fun render(context: Context, manager: AppWidgetManager, id: Int) {
             val views = RemoteViews(context.packageName, R.layout.widget_single_note)
             val path = AppPrefs(context).singleNoteWidgetPath(id)
@@ -84,7 +88,7 @@ class SingleNoteWidgetProvider : AppWidgetProvider() {
                 )
             } else {
                 views.setViewVisibility(R.id.single_refresh, View.GONE)
-                views.setTextViewText(R.id.single_title, "Tap to choose a note")
+                views.setTextViewText(R.id.single_title, context.getString(R.string.notes_widget_tap_choose))
                 val configure = PendingIntent.getActivity(
                     context, id,
                     Intent(context, SingleNoteWidgetConfigActivity::class.java)

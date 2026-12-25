@@ -67,7 +67,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.opensync.foldersync.R
 import com.opensync.foldersync.pdf.AnnotStroke
 import com.opensync.foldersync.pdf.AnnotText
 import com.opensync.foldersync.pdf.PageAnnotations
@@ -83,6 +85,7 @@ private val PALETTE = listOf(
     Color.Black, Color(0xFFF44336), Color(0xFF2196F3), Color(0xFF4CAF50), Color(0xFFFFEB3B)
 )
 
+/** Renders the pdf annotate screen UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PdfAnnotateScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
@@ -104,19 +107,21 @@ fun PdfAnnotateScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
     var pendingTextPos by remember { mutableStateOf(Offset.Zero) }
 
     DisposableEffect(path) {
-        if (path == null) error = "No file to annotate"
+        if (path == null) error = context.getString(R.string.pdf_no_file_annotate)
         else try {
             val opened = PdfDoc.open(File(path))
             doc = opened
             pageCount = opened.pageCount
         } catch (e: Exception) {
-            error = e.message ?: "Cannot open this PDF"
+            error = e.message ?: context.getString(R.string.pdf_cannot_open)
         }
         onDispose { doc?.close() }
     }
 
+    /** Provides the width norm result required by the pdf annotate screen component. */
     fun widthNorm() = if (tool == Tool.HIGHLIGHTER) 0.02f else 0.004f
 
+    /** Provides the commit stroke result required by the pdf annotate screen component. */
     fun commitStroke() {
         if (currentStroke.isNotEmpty()) {
             val stroke = AnnotStroke(
@@ -131,6 +136,7 @@ fun PdfAnnotateScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
         currentStroke = emptyList()
     }
 
+    /** Provides the undo result required by the pdf annotate screen component. */
     fun undo() {
         val page = annById[currentPage] ?: return
         annById = annById + (currentPage to when {
@@ -140,19 +146,20 @@ fun PdfAnnotateScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
         })
     }
 
+    /** Persists the value for later use. */
     fun save() {
         val src = path ?: return
         scope.launch {
             busy = true
             try {
-                val dest = annotatedDest(File(src))
+                val dest = annotatedDest(File(src), context.getString(R.string.pdf_annotated_suffix))
                 PdfAnnotator.save(File(src), dest, annById)
                 busy = false
-                Toast.makeText(context, "Saved → ${dest.name}", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, context.getString(R.string.pdf_saved_as, dest.name), Toast.LENGTH_LONG).show()
                 onSaved(dest.absolutePath)
             } catch (e: Exception) {
                 busy = false
-                error = e.message ?: "Save failed"
+                error = e.message ?: context.getString(R.string.pdf_save_failed)
             }
         }
     }
@@ -160,18 +167,18 @@ fun PdfAnnotateScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Annotate") },
+                title = { Text(stringResource(R.string.pdf_annotate)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
                 actions = {
                     IconButton(onClick = { undo() }) {
-                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo")
+                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = stringResource(R.string.undo))
                     }
                     IconButton(onClick = { save() }, enabled = !busy) {
-                        Icon(Icons.Filled.Check, contentDescription = "Save")
+                        Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.save))
                     }
                 }
             )
@@ -242,6 +249,7 @@ fun PdfAnnotateScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
                                 ) {
                                     val cw = size.width
                                     val ch = size.height
+                                    /** Produces ink for the pdf annotate workflow. */
                                     fun ink(points: List<Offset>, col: Color, widthPx: Float, alpha: Float) {
                                         if (points.isEmpty()) return
                                         val p = Path()
@@ -289,7 +297,7 @@ fun PdfAnnotateScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
         var text by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showTextDialog = false },
-            title = { Text("Add text") },
+            title = { Text(stringResource(R.string.pdf_add_text)) },
             text = {
                 OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = false,
                     modifier = Modifier.fillMaxWidth())
@@ -304,13 +312,14 @@ fun PdfAnnotateScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
                         }
                         showTextDialog = false
                     }
-                ) { Text("Add") }
+                ) { Text(stringResource(R.string.pdf_add)) }
             },
-            dismissButton = { TextButton(onClick = { showTextDialog = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showTextDialog = false }) { Text(stringResource(R.string.cancel)) } }
         )
     }
 }
 
+/** Renders the annotate toolbar UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun AnnotateToolbar(
     tool: Tool,
@@ -325,9 +334,9 @@ private fun AnnotateToolbar(
     Surface(tonalElevation = 3.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ToolButton(Icons.Filled.Edit, "Pen", tool == Tool.PEN) { onTool(Tool.PEN) }
-                ToolButton(Icons.Filled.Brush, "Highlighter", tool == Tool.HIGHLIGHTER) { onTool(Tool.HIGHLIGHTER) }
-                ToolButton(Icons.Filled.TextFields, "Text", tool == Tool.TEXT) { onTool(Tool.TEXT) }
+                ToolButton(Icons.Filled.Edit, stringResource(R.string.pdf_pen), tool == Tool.PEN) { onTool(Tool.PEN) }
+                ToolButton(Icons.Filled.Brush, stringResource(R.string.pdf_highlighter), tool == Tool.HIGHLIGHTER) { onTool(Tool.HIGHLIGHTER) }
+                ToolButton(Icons.Filled.TextFields, stringResource(R.string.pdf_add_text), tool == Tool.TEXT) { onTool(Tool.TEXT) }
                 Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PALETTE.forEach { swatch ->
                         Box(
@@ -344,17 +353,18 @@ private fun AnnotateToolbar(
                 horizontalArrangement = Arrangement.Center
             ) {
                 IconButton(onClick = onPrev, enabled = page > 0) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous page")
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = stringResource(R.string.pdf_previous_page))
                 }
-                Text("Page ${page + 1} / $pageCount", style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.pdf_page_count, page + 1, pageCount), style = MaterialTheme.typography.bodyMedium)
                 IconButton(onClick = onNext, enabled = page < pageCount - 1) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next page")
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = stringResource(R.string.pdf_next_page))
                 }
             }
         }
     }
 }
 
+/** Renders the tool button UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun ToolButton(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, selected: Boolean, onClick: () -> Unit) {
     val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
@@ -363,5 +373,6 @@ private fun ToolButton(icon: androidx.compose.ui.graphics.vector.ImageVector, de
     }
 }
 
-private fun annotatedDest(src: File): File =
-    File(src.parentFile, "${src.nameWithoutExtension} (annotated).pdf")
+/** Provides the annotated dest result required by the pdf annotate screen component. */
+private fun annotatedDest(src: File, suffix: String): File =
+    File(src.parentFile, "${src.nameWithoutExtension} ($suffix).pdf")

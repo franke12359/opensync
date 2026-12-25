@@ -42,6 +42,12 @@ und SHA-256-Pin-Prüfung liegen unter `app/src/test`.
 - Kontopasswörter und OAuth-Refresh-Tokens werden mit AES-GCM unter einem Android-Keystore-Schlüssel
   gespeichert; die geprüften OAuth-Flows verwenden PKCE. In den geprüften Pfaden wurde kein direkter
   Authentifizierungs-Bypass festgestellt.
+- **Optionaler SMTP-Backupbericht:** Wenn aktiviert, werden Protokoll und Zusammenfassung an den
+  konfigurierten Empfänger über den angegebenen SMTP-Server gesendet. Der SMTP-Client verlangt
+  STARTTLS oder implizites TLS und prüft Zertifikat sowie Hostnamen. Das SMTP-Passwort liegt in den
+  App-Einstellungen AES-GCM-verschlüsselt mit dem Android-Keystore; ein Settings-Export enthält es
+  nur innerhalb der passwortgeschützten Backup-Datei. Der Bericht verlässt damit bewusst das Gerät
+  und ist dem SMTP-Anbieter sowie dem Empfänger zugänglich.
 
 ### Verschlüsselung, Backup und Datenverlust
 

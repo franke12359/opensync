@@ -13,6 +13,7 @@ object Graph {
     lateinit var appContext: Context
         private set
 
+    /** Initializes the component and its required state. */
     fun init(context: Context) {
         appContext = context.applicationContext
         database = AppDatabase.build(appContext)

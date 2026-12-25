@@ -40,6 +40,9 @@ data class MediaItem(
 private val IMAGE_EXT = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif")
 private val VIDEO_EXT = setOf("mp4", "mkv", "webm", "avi", "mov", "3gp", "m4v")
 
+/** Reports whether image name holds in the current context. */
 fun isImageName(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in IMAGE_EXT
+/** Reports whether video name is true in the current context. */
 fun isVideoName(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in VIDEO_EXT
+/** Reports whether media name is true in the current context. */
 fun isMediaName(name: String): Boolean = isImageName(name) || isVideoName(name)

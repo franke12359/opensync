@@ -3,9 +3,9 @@ package com.opensync.foldersync.widget
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,17 +26,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.opensync.foldersync.ui.theme.OpenSyncTheme
+import com.opensync.foldersync.R
 import com.opensync.foldersync.update.AppPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Shown when a single-note widget is placed: pick which note it should display. */
-class SingleNoteWidgetConfigActivity : ComponentActivity() {
+class SingleNoteWidgetConfigActivity : AppCompatActivity() {
 
+    /** Initializes the component and restores state provided by the Android lifecycle. */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Default to cancelled so backing out doesn't leave a broken widget on the home screen.
@@ -60,6 +63,7 @@ class SingleNoteWidgetConfigActivity : ComponentActivity() {
         }
     }
 
+    /** Provides the confirm result required by the single note widget config activity component. */
     private fun confirm(widgetId: Int, path: String) {
         AppPrefs(this).setSingleNoteWidgetPath(widgetId, path)
         SingleNoteWidgetProvider.render(this, AppWidgetManager.getInstance(this), widgetId)
@@ -69,6 +73,7 @@ class SingleNoteWidgetConfigActivity : ComponentActivity() {
     }
 }
 
+/** Renders the choose note screen UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChooseNoteScreen(onPick: (String) -> Unit, onCancel: () -> Unit) {
@@ -78,13 +83,12 @@ private fun ChooseNoteScreen(onPick: (String) -> Unit, onCancel: () -> Unit) {
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Choose a note") }) }
+        topBar = { TopAppBar(title = { Text(stringResource(R.string.notes_widget_choose_note)) }) }
     ) { inner ->
         if (notes.isEmpty()) {
             Column(Modifier.padding(inner).fillMaxSize().padding(24.dp)) {
                 Text(
-                    "No notes found. Open OpenSync → Notes and pick your notes folder first, " +
-                        "then add the widget again."
+                    stringResource(R.string.notes_widget_no_notes)
                 )
             }
         } else {

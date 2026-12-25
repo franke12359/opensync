@@ -76,6 +76,7 @@ object SettingsBackupCodec {
         }
     }
 
+    /** Provides the derive key result required by the settings backup codec component. */
     private fun deriveKey(passphrase: CharArray, salt: ByteArray, iterations: Int): SecretKeySpec {
         val spec = PBEKeySpec(passphrase, salt, iterations, 256)
         try {
@@ -124,6 +125,7 @@ object SettingsBackupCodec {
         ) to o.optString("password", "")
     }
 
+    /** Provides the pair to json result required by the settings backup codec component. */
     fun pairToJson(p: FolderPair): JSONObject = JSONObject()
         .put("name", p.name)
         .put("localFolder", p.localFolder)
@@ -171,6 +173,7 @@ object SettingsBackupCodec {
         )
     }
 
+    /** Provides the enum or result required by the settings backup codec component. */
     private inline fun <reified E : Enum<E>> enumOr(name: String, fallback: E): E =
         runCatching { enumValueOf<E>(name) }.getOrDefault(fallback)
 }

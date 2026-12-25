@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.opensync.foldersync.CloudOrigin
 import com.opensync.foldersync.Graph
+import com.opensync.foldersync.R
 import com.opensync.foldersync.files.Clipboard
 import com.opensync.foldersync.files.SharedClipboard
 import com.opensync.foldersync.files.DEFAULT_LOCAL_DIR
@@ -37,7 +38,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 data class GalleryUiState(
     val source: GallerySource = GallerySource.Device,
-    val sourceLabel: String = "Device",
+    val sourceLabel: String = Graph.appContext.getString(R.string.gallery_device),
     val loading: Boolean = false,
     val error: String? = null,
     val albums: List<Album> = emptyList(),
@@ -95,6 +96,7 @@ class GalleryViewModel : ViewModel() {
         }
     }
 
+    /** Updates source in the current state. */
     fun setSource(source: GallerySource, label: String) {
         viewModelScope.launch {
             thumbJob?.cancel()
@@ -119,10 +121,12 @@ class GalleryViewModel : ViewModel() {
         }
     }
 
+    /** Reloads device from its backing data source. */
     fun reloadDevice() {
         if (_state.value.source is GallerySource.Device) loadDeviceAlbums()
     }
 
+    /** Loads device albums into the current state. */
     private fun loadDeviceAlbums() {
         currentBucketId = null
         viewModelScope.launch {
@@ -136,11 +140,14 @@ class GalleryViewModel : ViewModel() {
                     it.copy(albums = sortAlbums(rawAlbums, it.albumSort, it.albumAscending), loading = false)
                 }
             } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = e.message ?: "Cannot read media") }
+                _state.update {
+                    it.copy(loading = false, error = e.message ?: Graph.appContext.getString(R.string.gallery_cannot_read_media))
+                }
             }
         }
     }
 
+    /** Updates album sort in the current state. */
     fun setAlbumSort(sort: AlbumSort) = _state.update {
         val ascending = if (it.albumSort == sort) !it.albumAscending else (sort == AlbumSort.NAME)
         it.copy(
@@ -150,6 +157,7 @@ class GalleryViewModel : ViewModel() {
         )
     }
 
+    /** Sorts albums using the requested ordering. */
     private fun sortAlbums(albums: List<Album>, sort: AlbumSort, ascending: Boolean): List<Album> {
         val comparator = when (sort) {
             AlbumSort.NAME -> compareBy<Album> { it.name.lowercase() }
@@ -160,6 +168,7 @@ class GalleryViewModel : ViewModel() {
         return if (ascending) sorted else sorted.reversed()
     }
 
+    /** Opens device album in the current workflow. */
     fun openDeviceAlbum(album: Album) {
         // Load via MediaStore (indexed → sub-second) instead of a per-file folder stat, which took
         // ~10s on a large camera roll over the FUSE layer. The MediaStore rows already carry each
@@ -181,13 +190,17 @@ class GalleryViewModel : ViewModel() {
                     )
                 }
             } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = e.message ?: "Cannot open album") }
+                _state.update {
+                    it.copy(loading = false, error = e.message ?: Graph.appContext.getString(R.string.gallery_cannot_open_album))
+                }
             }
         }
     }
 
+    /** Opens folder in the current workflow. */
     fun openFolder(folder: RemoteFile) = navigateProvider(folder.relPath)
 
+    /** Navigates to provider within the current screen. */
     private fun navigateProvider(relDir: String) {
         thumbJob?.cancel()
         _remoteThumbs.value = emptyMap()
@@ -198,7 +211,9 @@ class GalleryViewModel : ViewModel() {
                 _state.update { it.copy(folders = folders, media = media, loading = false) }
                 startRemoteThumbs(media)
             } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = e.message ?: "Cannot open folder") }
+                _state.update {
+                    it.copy(loading = false, error = e.message ?: Graph.appContext.getString(R.string.gallery_cannot_list_folder))
+                }
             }
         }
     }
@@ -222,6 +237,7 @@ class GalleryViewModel : ViewModel() {
         }
     }
 
+    /** Scans paths and refreshes its available entries. */
     private suspend fun scanPaths(paths: List<String>) {
         if (paths.isEmpty()) return
         suspendCancellableCoroutine<Unit> { cont ->
@@ -232,10 +248,13 @@ class GalleryViewModel : ViewModel() {
         }
     }
 
+    /** Returns the absolute filesystem path for the supplied path. */
     private fun absPath(rel: String) = "/" + rel.trimStart('/')
+    /** Resolves the absolute join path for. */
     private fun absJoin(dir: String, name: String) =
         if (dir.isBlank()) "/$name" else "/" + dir.trim('/') + "/" + name
 
+    /** Returns to the previous view and restores its associated state. */
     fun back() {
         val s = _state.value
         when {
@@ -263,13 +282,16 @@ class GalleryViewModel : ViewModel() {
         it.copy(selection = s)
     }
 
+    /** Clears the selected items from the current view state. */
     fun clearSelection() = _state.update { it.copy(selection = emptySet()) }
 
+    /** Selects all items currently available in the active view. */
     fun selectAll() = _state.update {
         val keys = it.folders.map { f -> f.relPath } + it.media.map { m -> m.key }
         it.copy(selection = keys.toSet())
     }
 
+    /** Returns the selected media item when exactly one item is selected. */
     fun singleSelected(): RemoteFile? = selectedFiles().firstOrNull()
 
     /** The single selected media item (for opening in the photo editor). */
@@ -282,7 +304,7 @@ class GalleryViewModel : ViewModel() {
     fun deleteViewerItem(item: MediaItem) {
         val rf = item.remoteFile ?: return
         viewModelScope.launch {
-            _state.update { it.copy(busyMessage = "Deleting…") }
+            _state.update { it.copy(busyMessage = Graph.appContext.getString(R.string.deleting_ellipsis)) }
             runCatching { repo.delete(listOf(rf)) }
             _state.update { it.copy(busyMessage = null) }
             refreshAfterOp(listOf(absPath(rf.relPath)))
@@ -294,7 +316,7 @@ class GalleryViewModel : ViewModel() {
         val s = _state.value
         val items = s.media.filter { it.key in s.selection }
         if (items.isEmpty()) {
-            _state.update { it.copy(error = "Only photos and videos can be shared — folders are skipped") }
+            _state.update { it.copy(error = Graph.appContext.getString(R.string.gallery_only_media_share)) }
             return
         }
         shareItems(items)
@@ -310,7 +332,7 @@ class GalleryViewModel : ViewModel() {
      */
     private fun shareItems(items: List<MediaItem>) {
         viewModelScope.launch {
-            _state.update { it.copy(busyMessage = "Preparing to share…") }
+            _state.update { it.copy(busyMessage = Graph.appContext.getString(R.string.preparing_to_share_ellipsis)) }
             try {
                 val uris = withContext(Dispatchers.IO) {
                     items.map { item ->
@@ -326,7 +348,9 @@ class GalleryViewModel : ViewModel() {
                     )
                 )
             } catch (e: Exception) {
-                _state.update { it.copy(busyMessage = null, error = e.message ?: "Couldn't prepare this media") }
+                _state.update {
+                    it.copy(busyMessage = null, error = e.message ?: Graph.appContext.getString(R.string.gallery_cannot_prepare_media))
+                }
             }
         }
     }
@@ -339,10 +363,12 @@ class GalleryViewModel : ViewModel() {
             (s.source is GallerySource.Device && s.inAlbum)
         viewModelScope.launch {
             when {
-                !VaultManager.exists() -> _state.update { it.copy(error = "Create a vault first (Vault tab).") }
-                !VaultManager.isUnlocked -> _state.update { it.copy(error = "Unlock the vault first (Vault tab).") }
+                !VaultManager.exists() ->
+                    _state.update { it.copy(error = Graph.appContext.getString(R.string.create_vault_first)) }
+                !VaultManager.isUnlocked ->
+                    _state.update { it.copy(error = Graph.appContext.getString(R.string.unlock_vault_first)) }
                 else -> {
-                    _state.update { it.copy(busyMessage = "Moving to vault…") }
+                    _state.update { it.copy(busyMessage = Graph.appContext.getString(R.string.moving_to_vault_ellipsis)) }
                     val err = withContext(Dispatchers.IO) {
                         runCatching {
                             val f = repo.materialize(item)
@@ -365,6 +391,7 @@ class GalleryViewModel : ViewModel() {
         return if (localProvider || deviceAlbum) "/" + item.relPath.trimStart('/') else null
     }
 
+    /** Returns the selected media files that can be operated on by the gallery. */
     private fun selectedFiles(): List<RemoteFile> {
         val st = _state.value
         val folders = st.folders.filter { it.relPath in st.selection }
@@ -372,31 +399,37 @@ class GalleryViewModel : ViewModel() {
         return folders + media
     }
 
+    /** Copies selected to the requested destination. */
     fun copySelected() {
         if (!_state.value.browsingFiles) return
         SharedClipboard.clip = Clipboard(repo.providerLocation, selectedFiles(), move = false)
         _state.update { it.copy(selection = emptySet()) }
     }
 
+    /** Provides the cut selected result required by the gallery view model component. */
     fun cutSelected() {
         if (!_state.value.browsingFiles) return
         SharedClipboard.clip = Clipboard(repo.providerLocation, selectedFiles(), move = true)
         _state.update { it.copy(selection = emptySet()) }
     }
 
+    /** Clears clipboard from the current state. */
     fun clearClipboard() {
         SharedClipboard.clip = null
     }
 
+    /** Pastes the clipboard items into the current destination. */
     fun paste() {
         val clip = SharedClipboard.clip ?: return
         viewModelScope.launch {
             val dest = _state.value.relDir
-            _state.update { it.copy(busyMessage = "Preparing…") }
+            _state.update { it.copy(busyMessage = Graph.appContext.getString(R.string.preparing_ellipsis)) }
             try {
                 repo.paste(
                     clip, dest,
-                    { name -> _state.update { it.copy(busyMessage = "Copying $name") } },
+                    { name ->
+                        _state.update { it.copy(busyMessage = Graph.appContext.getString(R.string.gallery_copying_file, name)) }
+                    },
                     { false }
                 )
                 if (clip.move) SharedClipboard.clip = null
@@ -405,23 +438,26 @@ class GalleryViewModel : ViewModel() {
                     if (clip.move) clip.items.map { absPath(it.relPath) } else emptyList()
                 refreshAfterOp(changed)
             } catch (e: Exception) {
-                _state.update { it.copy(busyMessage = null, error = e.message ?: "Paste failed") }
+                _state.update {
+                    it.copy(busyMessage = null, error = e.message ?: Graph.appContext.getString(R.string.gallery_paste_failed))
+                }
             }
         }
     }
 
+    /** Deletes selected from the selected storage. */
     fun deleteSelected() {
         val items = selectedFiles()
         if (items.isEmpty()) return
         viewModelScope.launch {
-            _state.update { it.copy(busyMessage = "Deleting…") }
+            _state.update { it.copy(busyMessage = Graph.appContext.getString(R.string.deleting_ellipsis)) }
             try {
                 val paths = items.map { absPath(it.relPath) }
                 repo.delete(items)
                 _state.update { it.copy(busyMessage = null, selection = emptySet()) }
                 refreshAfterOp(paths)
             } catch (e: Exception) {
-                _state.update { it.copy(busyMessage = null, error = e.message ?: "Delete failed") }
+                _state.update { it.copy(busyMessage = null, error = e.message ?: Graph.appContext.getString(R.string.cannot_delete)) }
             }
         }
     }
@@ -437,12 +473,12 @@ class GalleryViewModel : ViewModel() {
         viewModelScope.launch {
             when {
                 !VaultManager.exists() ->
-                    _state.update { it.copy(error = "Create a vault first (Vault tab).") }
+                    _state.update { it.copy(error = Graph.appContext.getString(R.string.create_vault_first)) }
                 !VaultManager.isUnlocked ->
-                    _state.update { it.copy(error = "Unlock the vault first (Vault tab).") }
+                    _state.update { it.copy(error = Graph.appContext.getString(R.string.unlock_vault_first)) }
                 else -> {
                     val paths = mediaItems.mapNotNull { it.remoteFile?.let { rf -> absPath(rf.relPath) } }
-                    _state.update { it.copy(busyMessage = "Moving to vault…") }
+                    _state.update { it.copy(busyMessage = Graph.appContext.getString(R.string.moving_to_vault_ellipsis)) }
                     val err = withContext(Dispatchers.IO) {
                         runCatching {
                             for (item in mediaItems) {
@@ -459,6 +495,7 @@ class GalleryViewModel : ViewModel() {
         }
     }
 
+    /** Renders the rename item UI from its current state and forwards user actions to the relevant callbacks. */
     fun renameItem(item: RemoteFile, newName: String) {
         viewModelScope.launch {
             try {
@@ -468,11 +505,12 @@ class GalleryViewModel : ViewModel() {
                 _state.update { it.copy(selection = emptySet()) }
                 refreshAfterOp(listOf(oldPath, newPath))
             } catch (e: Exception) {
-                _state.update { it.copy(error = e.message ?: "Rename failed") }
+                _state.update { it.copy(error = e.message ?: Graph.appContext.getString(R.string.cannot_rename)) }
             }
         }
     }
 
+    /** Creates a folder in the current context. */
     fun newFolder(name: String) {
         if (!_state.value.browsingFiles) return
         viewModelScope.launch {
@@ -480,15 +518,19 @@ class GalleryViewModel : ViewModel() {
                 repo.createFolder(_state.value.relDir, name)
                 refreshAfterOp(emptyList())
             } catch (e: Exception) {
-                _state.update { it.copy(error = e.message ?: "Cannot create folder") }
+                _state.update { it.copy(error = e.message ?: Graph.appContext.getString(R.string.cannot_create_folder)) }
             }
         }
     }
 
+    /** Opens viewer in the current workflow. */
     fun openViewer(index: Int) = _state.update { it.copy(viewerIndex = index) }
+    /** Closes viewer and releases any associated resources for. */
     fun closeViewer() = _state.update { it.copy(viewerIndex = null) }
+    /** Clears the current notes error message. */
     fun dismissError() = _state.update { it.copy(error = null) }
 
+    /** Provides the materialize result required by the gallery view model component. */
     suspend fun materialize(item: MediaItem): File = repo.materialize(item)
 
     /**
@@ -513,6 +555,7 @@ class GalleryViewModel : ViewModel() {
         refreshAfterOp(emptyList())
     }
 
+    /** Starts remote thumbs using the current configuration. */
     private fun startRemoteThumbs(media: List<MediaItem>) {
         val source = _state.value.source
         if (source !is GallerySource.Provider || source.location == ExplorerLocation.LocalRoot) return
@@ -533,6 +576,7 @@ class GalleryViewModel : ViewModel() {
         }
     }
 
+    /** Cancels outstanding ViewModel work and releases resources when Android clears this instance. */
     override fun onCleared() {
         thumbJob?.cancel()
         repo.release()

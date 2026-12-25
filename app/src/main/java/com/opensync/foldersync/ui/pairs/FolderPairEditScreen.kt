@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,6 +56,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.opensync.foldersync.Graph
+import com.opensync.foldersync.R
 import com.opensync.foldersync.data.Account
 import com.opensync.foldersync.data.ConflictRule
 import com.opensync.foldersync.data.FolderPair
@@ -65,6 +67,11 @@ import com.opensync.foldersync.files.ExplorerLocation
 import com.opensync.foldersync.files.ExplorerRepository
 import com.opensync.foldersync.provider.RemoteFile
 import com.opensync.foldersync.ui.AccountPickResult
+import com.opensync.foldersync.ui.accountTypeLabel
+import com.opensync.foldersync.ui.conflictRuleLabel
+import com.opensync.foldersync.ui.scheduleModeLabel
+import com.opensync.foldersync.ui.syncDirectionLabel
+import com.opensync.foldersync.ui.syncModeLabel
 import com.opensync.foldersync.ui.components.DropdownField
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -83,14 +90,17 @@ class FolderPairEditViewModel : ViewModel() {
     val pair = _pair.asStateFlow()
     private var loaded = false
 
+    /** Loads data into the current state. */
     fun load(id: Long) {
         if (loaded) return
         loaded = true
         if (id > 0) viewModelScope.launch { db.folderPairDao().getById(id)?.let { _pair.value = it } }
     }
 
+    /** Updates the value and publishes the resulting state. */
     fun update(transform: (FolderPair) -> FolderPair) { _pair.value = transform(_pair.value) }
 
+    /** Persists the value for later use. */
     fun save(onDone: () -> Unit) = viewModelScope.launch {
         val p = _pair.value
         val id = if (p.id == 0L) db.folderPairDao().insert(p) else {
@@ -100,6 +110,7 @@ class FolderPairEditViewModel : ViewModel() {
         onDone()
     }
 
+    /** Deletes the item from the selected storage. */
     fun delete(onDone: () -> Unit) = viewModelScope.launch {
         val p = _pair.value
         if (p.id != 0L) {
@@ -111,6 +122,7 @@ class FolderPairEditViewModel : ViewModel() {
     }
 }
 
+/** Renders the folder pair edit screen UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FolderPairEditScreen(
@@ -144,17 +156,17 @@ fun FolderPairEditScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (pair.id == 0L) "New folder pair" else "Edit folder pair") },
+                title = { Text(stringResource(if (pair.id == 0L) R.string.new_folder_pair else R.string.edit_folder_pair)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
                 actions = {
                     TextButton(
                         onClick = { vm.save(onBack) },
                         enabled = pair.name.isNotBlank() && pair.localFolder.isNotBlank()
-                    ) { Text("Save") }
+                    ) { Text(stringResource(R.string.save)) }
                 }
             )
         }
@@ -171,7 +183,7 @@ fun FolderPairEditScreen(
             OutlinedTextField(
                 value = pair.name,
                 onValueChange = { v -> vm.update { it.copy(name = v) } },
-                label = { Text("Name") },
+                label = { Text(stringResource(R.string.name)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -179,11 +191,11 @@ fun FolderPairEditScreen(
             OutlinedTextField(
                 value = pair.localFolder,
                 onValueChange = { v -> vm.update { it.copy(localFolder = v) } },
-                label = { Text("Local folder") },
+                label = { Text(stringResource(R.string.local_folder)) },
                 singleLine = true,
                 trailingIcon = {
                     IconButton(onClick = { showLocalPicker = true }) {
-                        Icon(Icons.Filled.Folder, contentDescription = "Browse")
+                        Icon(Icons.Filled.Folder, contentDescription = stringResource(R.string.browse))
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
@@ -192,10 +204,10 @@ fun FolderPairEditScreen(
             val remoteOptions: List<Account?> = listOf<Account?>(null) + accounts
             val selectedRemote = remoteOptions.firstOrNull { it?.id == pair.remoteAccountId }
             DropdownField(
-                label = "Remote target",
+                label = stringResource(R.string.remote_target_label),
                 options = remoteOptions,
                 selected = selectedRemote,
-                optionLabel = { acc -> acc?.let { "${it.name} (${it.type.label})" } ?: "Local device folder" },
+                optionLabel = { acc -> acc?.let { "${it.name} (${accountTypeLabel(it.type)})" } ?: stringResource(R.string.local_device_folder) },
                 onSelected = { acc -> vm.update { it.copy(remoteAccountId = acc?.id) } }
             )
             TextButton(onClick = {
@@ -204,20 +216,20 @@ fun FolderPairEditScreen(
                 onAddAccount()
             }) {
                 Icon(Icons.Filled.Add, contentDescription = null)
-                Text("  Add cloud / remote account")
+                Text(stringResource(R.string.add_cloud_remote_account))
             }
 
             val remoteTrailing: (@Composable () -> Unit)? =
                 if (pair.remoteAccountId == null) {
                     {
                         IconButton(onClick = { showRemotePicker = true }) {
-                            Icon(Icons.Filled.Folder, contentDescription = "Browse")
+                            Icon(Icons.Filled.Folder, contentDescription = stringResource(R.string.browse))
                         }
                     }
                 } else if (selectedRemote != null) {
                     {
                         IconButton(onClick = { showAccountPicker = true }) {
-                            Icon(Icons.Filled.Folder, contentDescription = "Browse")
+                            Icon(Icons.Filled.Folder, contentDescription = stringResource(R.string.browse))
                         }
                     }
                 } else null
@@ -225,7 +237,7 @@ fun FolderPairEditScreen(
                 value = pair.remoteFolder,
                 onValueChange = { v -> vm.update { it.copy(remoteFolder = v) } },
                 label = {
-                    Text(if (pair.remoteAccountId == null) "Second local folder" else "Remote sub-folder")
+                    Text(stringResource(if (pair.remoteAccountId == null) R.string.second_local_folder else R.string.remote_subfolder))
                 },
                 singleLine = true,
                 trailingIcon = remoteTrailing,
@@ -238,11 +250,12 @@ fun FolderPairEditScreen(
                 listOf(SyncMode.BACKUP, SyncMode.TWO_WAY)
             }
             DropdownField(
-                label = "Operating mode",
+                label = stringResource(R.string.operating_mode),
                 options = modeOptions,
                 selected = pair.syncMode,
                 optionLabel = { mode ->
-                    if (mode == SyncMode.LEGACY) "Previous behavior (${pair.direction.label})" else mode.label
+                    if (mode == SyncMode.LEGACY) stringResource(R.string.legacy_mode_label, syncDirectionLabel(pair.direction))
+                    else syncModeLabel(mode)
                 },
                 onSelected = { mode ->
                     vm.update { current ->
@@ -256,68 +269,68 @@ fun FolderPairEditScreen(
             )
             Text(
                 when (pair.syncMode) {
-                    SyncMode.BACKUP -> "Uploads files from this device. Remote files missing locally are never deleted."
-                    SyncMode.TWO_WAY -> "Changes are reconciled on both sides; deletion behavior follows the setting below."
-                    SyncMode.LEGACY -> "This pair keeps its previous direction until you select a new mode."
+                    SyncMode.BACKUP -> stringResource(R.string.backup_mode_description)
+                    SyncMode.TWO_WAY -> stringResource(R.string.two_way_mode_description)
+                    SyncMode.LEGACY -> stringResource(R.string.legacy_mode_description)
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             DropdownField(
-                label = "Conflict resolution",
+                label = stringResource(R.string.conflict_resolution),
                 options = ConflictRule.entries,
                 selected = pair.conflictRule,
-                optionLabel = { it.label },
+                optionLabel = { conflictRuleLabel(it) },
                 onSelected = { c -> vm.update { it.copy(conflictRule = c) } }
             )
 
-            SwitchRow("Include subfolders", pair.includeSubfolders) { b ->
+            SwitchRow(stringResource(R.string.include_subfolders), pair.includeSubfolders) { b ->
                 vm.update { it.copy(includeSubfolders = b) }
             }
             if (pair.syncMode != SyncMode.BACKUP) {
                 SwitchRow(
-                    if (pair.syncMode == SyncMode.TWO_WAY) "Propagate deletions in both directions" else "Propagate deletions (delete orphans)",
+                    stringResource(if (pair.syncMode == SyncMode.TWO_WAY) R.string.propagate_deletions_both else R.string.propagate_deletions_orphans),
                     pair.deleteOrphans
                 ) { b -> vm.update { it.copy(deleteOrphans = b) } }
             }
-            SwitchRow("Only on Wi-Fi", pair.requireWifi) { b ->
+            SwitchRow(stringResource(R.string.only_wifi), pair.requireWifi) { b ->
                 vm.update { it.copy(requireWifi = b) }
             }
-            SwitchRow("Only while charging", pair.requireCharging) { b ->
+            SwitchRow(stringResource(R.string.only_charging), pair.requireCharging) { b ->
                 vm.update { it.copy(requireCharging = b) }
             }
-            SwitchRow("Enabled", pair.enabled) { b ->
+            SwitchRow(stringResource(R.string.enabled), pair.enabled) { b ->
                 vm.update { it.copy(enabled = b) }
             }
 
             OutlinedTextField(
                 value = pair.includeFilter,
                 onValueChange = { v -> vm.update { it.copy(includeFilter = v) } },
-                label = { Text("Include patterns (e.g. *.jpg, *.png)") },
+                label = { Text(stringResource(R.string.include_patterns)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
                 value = pair.excludeFilter,
                 onValueChange = { v -> vm.update { it.copy(excludeFilter = v) } },
-                label = { Text("Exclude patterns (e.g. *.tmp, .DS_Store)") },
+                label = { Text(stringResource(R.string.exclude_patterns)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
             DropdownField(
-                label = "Schedule",
+                label = stringResource(R.string.schedule),
                 options = ScheduleMode.entries,
                 selected = pair.scheduleMode,
-                optionLabel = { it.label },
+                optionLabel = { scheduleModeLabel(it) },
                 onSelected = { m -> vm.update { it.copy(scheduleMode = m) } }
             )
 
             when (pair.scheduleMode) {
                 ScheduleMode.MANUAL -> {
                     Text(
-                        "Runs only when you tap Sync.",
+                        stringResource(R.string.runs_only_sync_tap),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -328,7 +341,7 @@ fun FolderPairEditScreen(
                         onValueChange = { v ->
                             vm.update { it.copy(scheduleMinutes = v.filter(Char::isDigit).toIntOrNull() ?: 0) }
                         },
-                        label = { Text("Every N minutes (min 15)") },
+                        label = { Text(stringResource(R.string.every_n_minutes)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth()
@@ -345,10 +358,10 @@ fun FolderPairEditScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Time: %02d:%02d".format(pair.dailyHour, pair.dailyMinute))
+                        Text(stringResource(R.string.time_display, "%02d:%02d".format(pair.dailyHour, pair.dailyMinute)))
                     }
                     Text(
-                        "On these days:",
+                        stringResource(R.string.on_these_days),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -363,7 +376,7 @@ fun FolderPairEditScreen(
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = MaterialTheme.colorScheme.error
                     )
-                ) { Text("Delete folder pair") }
+                ) { Text(stringResource(R.string.delete_folder_pair)) }
             }
         }
     }
@@ -392,11 +405,20 @@ fun FolderPairEditScreen(
     }
 }
 
+/** Renders the day of week row UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DayOfWeekRow(mask: Int, onChange: (Int) -> Unit) {
     // Bit i = Calendar.DAY_OF_WEEK - 1: 0=Sun … 6=Sat.
-    val labels = listOf("S", "M", "T", "W", "T", "F", "S")
+    val labels = listOf(
+        stringResource(R.string.day_sunday_short),
+        stringResource(R.string.day_monday_short),
+        stringResource(R.string.day_tuesday_short),
+        stringResource(R.string.day_wednesday_short),
+        stringResource(R.string.day_thursday_short),
+        stringResource(R.string.day_friday_short),
+        stringResource(R.string.day_saturday_short)
+    )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         labels.forEachIndexed { i, lbl ->
             val on = (mask shr i) and 1 == 1
@@ -410,6 +432,7 @@ private fun DayOfWeekRow(mask: Int, onChange: (Int) -> Unit) {
     }
 }
 
+/** Renders the switch row UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
@@ -422,6 +445,7 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
     }
 }
 
+/** Renders the folder picker dialog UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun FolderPickerDialog(
     initial: String,
@@ -461,7 +485,7 @@ private fun FolderPickerDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Filled.Folder, contentDescription = null)
-                            Text("  ..  (up)", modifier = Modifier.padding(start = 8.dp))
+                            Text(stringResource(R.string.go_up), modifier = Modifier.padding(start = 8.dp))
                         }
                     }
                 }
@@ -478,15 +502,15 @@ private fun FolderPickerDialog(
                     }
                 }
                 if (subDirs.isEmpty()) {
-                    item { Text("(no sub-folders)", Modifier.padding(vertical = 12.dp)) }
+                    item { Text(stringResource(R.string.no_subfolders), Modifier.padding(vertical = 12.dp)) }
                 }
             }
         },
         confirmButton = {
-            Button(onClick = { onSelect(current.absolutePath) }) { Text("Select this folder") }
+            Button(onClick = { onSelect(current.absolutePath) }) { Text(stringResource(R.string.select_this_folder)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         }
     )
 }
@@ -513,7 +537,7 @@ internal fun RemoteFolderPickerDialog(
             repo.setLocation(ExplorerLocation.Remote(account.id))
             located = true
         } catch (e: Exception) {
-            error = e.message ?: "Cannot open account"
+            error = e.message ?: context.getString(R.string.cannot_open_account)
             loading = false
         }
     }
@@ -524,7 +548,7 @@ internal fun RemoteFolderPickerDialog(
         try {
             folders = repo.list(relDir).filter { it.isDirectory }.sortedBy { it.name.lowercase() }
         } catch (e: Exception) {
-            error = e.message ?: "Cannot list folder"
+            error = e.message ?: context.getString(R.string.cannot_list_folder)
             folders = emptyList()
         }
         loading = false
@@ -556,7 +580,7 @@ internal fun RemoteFolderPickerDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Filled.Folder, contentDescription = null)
-                            Text("  ..  (up)", modifier = Modifier.padding(start = 8.dp))
+                            Text(stringResource(R.string.go_up), modifier = Modifier.padding(start = 8.dp))
                         }
                     }
                 }
@@ -587,17 +611,17 @@ internal fun RemoteFolderPickerDialog(
                 }
                 if (!loading && error == null && folders.isEmpty()) {
                     item {
-                        val empty = if (relDir.isEmpty()) "(no shares/folders found)" else "(no sub-folders)"
+                        val empty = stringResource(if (relDir.isEmpty()) R.string.no_shares_folders else R.string.no_subfolders)
                         Text(empty, Modifier.padding(vertical = 12.dp))
                     }
                 }
             }
         },
         confirmButton = {
-            Button(onClick = { onSelect(relDir) }) { Text("Select this folder") }
+            Button(onClick = { onSelect(relDir) }) { Text(stringResource(R.string.select_this_folder)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         }
     )
 }

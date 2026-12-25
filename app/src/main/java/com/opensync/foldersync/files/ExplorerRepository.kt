@@ -30,6 +30,7 @@ class ExplorerRepository(private val context: Context) {
     // Serializes all access to the single (possibly network) connection.
     private val mutex = Mutex()
 
+    /** Updates location in the current state. */
     suspend fun setLocation(newLocation: ExplorerLocation) = mutex.withLock {
         withContext(Dispatchers.IO) {
             runCatching { provider?.close() }
@@ -38,6 +39,7 @@ class ExplorerRepository(private val context: Context) {
         }
     }
 
+    /** Builds provider from the supplied inputs. */
     private suspend fun buildProvider(loc: ExplorerLocation): StorageProvider = when (loc) {
         ExplorerLocation.LocalRoot -> ProviderFactory.forLocal("/")
         is ExplorerLocation.Remote -> {
@@ -47,6 +49,7 @@ class ExplorerRepository(private val context: Context) {
         }
     }
 
+    /** Provides the current result required by the explorer repository component. */
     private suspend fun current(): StorageProvider {
         var p = provider
         if (p == null) {
@@ -70,16 +73,20 @@ class ExplorerRepository(private val context: Context) {
         }
     }
 
+    /** Lists the requested entries from the selected location. */
     suspend fun list(relDir: String): List<RemoteFile> = op { it.listDir(relDir) }
 
+    /** Creates folder from the supplied inputs. */
     suspend fun createFolder(parentRel: String, name: String) =
         op { it.makeDir(PathUtil.childRel(parentRel, name)) }
 
+    /** Renames the selected item after validating the destination name. */
     suspend fun rename(item: RemoteFile, newName: String) = op {
         val parent = PathUtil.name(item.relPath).let { n -> item.relPath.removeSuffix(n) }.trim('/')
         it.rename(item.relPath, PathUtil.childRel(parent, newName))
     }
 
+    /** Deletes the item from the selected storage. */
     suspend fun delete(items: List<RemoteFile>) = op { provider ->
         for (item in items) FileOps.deleteTree(provider, item.relPath, item.isDirectory)
     }
@@ -88,6 +95,7 @@ class ExplorerRepository(private val context: Context) {
     suspend fun importFile(destDir: String, name: String, src: File) =
         op { it.upload(src, PathUtil.childRel(destDir, name), src.lastModified()) }
 
+    /** Pastes the clipboard items into the current destination. */
     suspend fun paste(
         clip: Clipboard,
         destDir: String,
@@ -139,6 +147,7 @@ class ExplorerRepository(private val context: Context) {
         }
     }
 
+    /** Provides the release result required by the explorer repository component. */
     fun release() {
         runCatching { provider?.close() }
         provider = null

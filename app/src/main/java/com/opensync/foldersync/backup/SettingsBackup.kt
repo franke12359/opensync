@@ -18,12 +18,14 @@ import org.json.JSONObject
 object SettingsBackup {
 
     data class ImportResult(val accounts: Int, val pairs: Int, val skippedPairs: Int) {
+        /** Produces summary for the settings backup workflow. */
         fun summary(): String = buildString {
             append("Imported $accounts account(s) and $pairs folder pair(s)")
             if (skippedPairs > 0) append("; skipped $skippedPairs pair(s) whose account wasn't in the backup")
         }
     }
 
+    /** Exports the data to the requested destination. */
     suspend fun export(passphrase: CharArray): ByteArray = withContext(Dispatchers.IO) {
         val db = Graph.database
         val prefs = AppPrefs(Graph.appContext)
@@ -49,6 +51,14 @@ object SettingsBackup {
                     .put("updateOwner", prefs.updateOwner)
                     .put("updateRepo", prefs.updateRepo)
                     .put("notesDir", prefs.notesDir)
+                    .put("backupEmailEnabled", prefs.backupEmailEnabled)
+                    .put("backupEmailRecipient", prefs.backupEmailRecipient)
+                    .put("backupSmtpHost", prefs.backupSmtpHost)
+                    .put("backupSmtpPort", prefs.backupSmtpPort)
+                    .put("backupSmtpUsername", prefs.backupSmtpUsername)
+                    .put("backupSmtpSender", prefs.backupSmtpSender)
+                    .put("backupSmtpImplicitTls", prefs.backupSmtpImplicitTls)
+                    .put("backupSmtpPassword", prefs.backupSmtpPassword)
                     .put("pinnedNotes", JSONArray(prefs.pinnedNotes.toList()))
             )
         SettingsBackupCodec.seal(payload.toString(), passphrase)
@@ -116,6 +126,14 @@ object SettingsBackup {
             p.optString("updateOwner").takeIf { it.isNotBlank() }?.let { prefs.updateOwner = it }
             p.optString("updateRepo").takeIf { it.isNotBlank() }?.let { prefs.updateRepo = it }
             p.optString("notesDir").takeIf { it.isNotBlank() }?.let { prefs.notesDir = it }
+            if (p.has("backupEmailEnabled")) prefs.backupEmailEnabled = p.optBoolean("backupEmailEnabled")
+            if (p.has("backupEmailRecipient")) prefs.backupEmailRecipient = p.optString("backupEmailRecipient")
+            if (p.has("backupSmtpHost")) prefs.backupSmtpHost = p.optString("backupSmtpHost")
+            if (p.has("backupSmtpPort")) prefs.backupSmtpPort = p.optString("backupSmtpPort", "587")
+            if (p.has("backupSmtpUsername")) prefs.backupSmtpUsername = p.optString("backupSmtpUsername")
+            if (p.has("backupSmtpSender")) prefs.backupSmtpSender = p.optString("backupSmtpSender")
+            if (p.has("backupSmtpImplicitTls")) prefs.backupSmtpImplicitTls = p.optBoolean("backupSmtpImplicitTls")
+            if (p.has("backupSmtpPassword")) prefs.backupSmtpPassword = p.optString("backupSmtpPassword")
             p.optJSONArray("pinnedNotes")?.let { arr ->
                 prefs.pinnedNotes = prefs.pinnedNotes + (0 until arr.length()).map { arr.getString(it) }
             }

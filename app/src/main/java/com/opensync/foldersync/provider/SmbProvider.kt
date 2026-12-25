@@ -55,8 +55,10 @@ class SmbProvider(
     /** Fixed prefix (may be empty): '/'-separated, first segment is a pinned share if present. */
     private val root: String = PathUtil.normalize(rootPath).trim('/')
 
+    /** Provides the require session result required by the smb provider component. */
     private fun requireSession(): Session = session ?: throw IOException("SMB not connected")
 
+    /** Provides the with reconnect result required by the smb provider component. */
     private fun <T> withReconnect(retryTransportFailure: Boolean = true, action: () -> T): T {
         if (connection?.isConnected != true || session == null) {
             close()
@@ -78,20 +80,24 @@ class SmbProvider(
         return segments.first() to segments.drop(1).joinToString("\\")
     }
 
+    /** Provides the disk share result required by the smb provider component. */
     private fun diskShare(name: String): DiskShare = shareCache.getOrPut(name) {
         (requireSession().connectShare(name) as? DiskShare)
             ?: throw IOException("'$name' is not a disk share")
     }
 
+    /** Reports whether open sync temp holds in the current context. */
     private fun isOpenSyncTemp(name: String): Boolean =
         name.startsWith(".opensync-") && name.endsWith(".tmp")
 
+    /** Provides the parent of result required by the smb provider component. */
     private fun parentOf(rel: String): String {
         val r = rel.trim('/')
         val i = r.lastIndexOf('/')
         return if (i < 0) "" else r.substring(0, i)
     }
 
+    /** Validates that the configured storage provider can be reached and used. */
     override fun connect() {
         if (connection?.isConnected == true && session != null) return
         close()
@@ -163,6 +169,7 @@ class SmbProvider(
             .filter { it.isNotEmpty() }
     }
 
+    /** Lists the immediate children of the requested directory. */
     override fun listDir(relDir: String): List<RemoteFile> = withReconnect {
         val (share, inPath) = resolve(relDir)
         if (share == null) {
@@ -187,6 +194,7 @@ class SmbProvider(
             }
     }
 
+    /** Returns metadata for the requested remote path, or null when it does not exist. */
     override fun stat(relPath: String): RemoteFile? = withReconnect {
         val (share, inPath) = resolve(relPath)
         if (share == null) return@withReconnect RemoteFile(relPath, "", isDirectory = true, size = 0L, modifiedTime = 0L)
@@ -215,6 +223,7 @@ class SmbProvider(
         }
     }
 
+    /** Creates the requested directory on the configured storage provider. */
     override fun makeDir(relDir: String) = withReconnect {
         val (share, inPath) = resolve(relDir)
         if (share == null || inPath.isEmpty()) return@withReconnect  // can't create shares
@@ -226,18 +235,21 @@ class SmbProvider(
         }
     }
 
+    /** Deletes the requested file through the configured storage provider. */
     override fun deleteFile(relPath: String) = withReconnect(retryTransportFailure = false) {
         val (share, inPath) = resolve(relPath)
         if (share == null) throw IOException("Cannot delete at the server root")
         diskShare(share).rm(inPath)
     }
 
+    /** Deletes the requested directory through the configured storage provider. */
     override fun deleteDir(relDir: String) = withReconnect(retryTransportFailure = false) {
         val (share, inPath) = resolve(relDir)
         if (share == null || inPath.isEmpty()) return@withReconnect
         diskShare(share).rmdir(inPath, false)
     }
 
+    /** Renames the selected item after validating the destination name. */
     override fun rename(fromRel: String, toRel: String) = withReconnect(retryTransportFailure = false) {
         val (fromShare, inFrom) = resolve(fromRel)
         val (toShare, inTo) = resolve(toRel)
@@ -259,8 +271,10 @@ class SmbProvider(
         }
     }
 
+    /** Downloads the requested remote file to a local destination. */
     override fun download(relPath: String, dest: File) = download(relPath, dest, null)
 
+    /** Downloads the requested remote file to a local destination. */
     override fun download(relPath: String, dest: File, onProgress: UploadProgress?) {
         withReconnect {
             val (share, inPath) = resolve(relPath)
@@ -283,9 +297,11 @@ class SmbProvider(
         }
     }
 
+    /** Uploads the local source file to the requested remote path. */
     override fun upload(src: File, relPath: String, mtime: Long, onProgress: UploadProgress?) =
         withReconnect { uploadOnce(src, relPath, mtime, onProgress) }
 
+    /** Provides the upload once result required by the smb provider component. */
     private fun uploadOnce(src: File, relPath: String, mtime: Long, onProgress: UploadProgress?) {
         val (shareName, targetPath) = resolve(relPath)
         if (shareName == null || targetPath.isEmpty()) throw IOException("Cannot write at the server root")
@@ -364,6 +380,7 @@ class SmbProvider(
         }
     }
 
+    /** Closes the current view and releases associated resources. */
     override fun close() {
         val activeConnection = connection
         if (activeConnection?.isConnected == true) {
@@ -401,6 +418,7 @@ class SmbProvider(
 }
 
 internal object SmbConnectionRecovery {
+    /** Produces execute for the smb workflow. */
     fun <T> execute(
         retryTransportFailure: Boolean,
         resetConnection: () -> Unit,
@@ -423,6 +441,7 @@ internal object SmbConnectionRecovery {
         }
     }
 
+    /** Reports whether transport interruption holds in the current context. */
     private fun Throwable.isTransportInterruption(): Boolean {
         var cause: Throwable? = this
         while (cause != null) {

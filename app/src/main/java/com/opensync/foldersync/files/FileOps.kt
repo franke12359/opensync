@@ -8,6 +8,7 @@ import java.io.File
 /** Recursive copy / delete primitives that work across any two [StorageProvider]s. */
 object FileOps {
 
+    /** Copies a file between storage providers, using a temporary local file when direct local copying is unavailable. */
     fun copyFile(
         src: StorageProvider, srcRel: String,
         dst: StorageProvider, dstRel: String,

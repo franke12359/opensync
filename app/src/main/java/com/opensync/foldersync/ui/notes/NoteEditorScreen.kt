@@ -46,8 +46,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.opensync.foldersync.R
 import com.opensync.foldersync.notes.NoteEditRequest
 import com.opensync.foldersync.notes.RemoteNotes
 import com.opensync.foldersync.share.ShareUtil
@@ -58,6 +60,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** Renders the note editor screen UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoteEditorScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
@@ -116,6 +119,7 @@ fun NoteEditorScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
         }
     }
 
+    /** Toggles whether checkbox is enabled and updates dependent state. */
     fun toggleCheckbox(index: Int) {
         note.toggleCheckbox(index)
         // In view mode a checkbox tap should stick without opening the editor — persist it now.
@@ -139,9 +143,10 @@ fun NoteEditorScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
 
     /** Share what's on screen right now — including unsaved edits — as text. */
     fun shareText() {
-        ShareUtil.shareText(context, note.markdown, title.trim().ifBlank { "Note" })
+        ShareUtil.shareText(context, note.markdown, title.trim().ifBlank { context.getString(R.string.notes_note_title) })
     }
 
+    /** Deletes note from the selected storage. */
     fun deleteNote() {
         val file = existing ?: return
         scope.launch {
@@ -165,7 +170,9 @@ fun NoteEditorScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
                 }.exceptionOrNull()
             }
             if (err != null) {
-                Toast.makeText(context, err.message ?: "Couldn't move to vault", Toast.LENGTH_LONG).show()
+                Toast.makeText(
+                    context, err.message ?: context.getString(R.string.notes_vault_move_failed), Toast.LENGTH_LONG
+                ).show()
             } else {
                 RemoteNotes.notifyChanged(file.absolutePath)
                 com.opensync.foldersync.widget.NotesWidgetProvider.notifyChanged(context)
@@ -175,13 +182,15 @@ fun NoteEditorScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
         }
     }
 
+    /** Persists the value for later use. */
     fun save() {
         val targetDir = existing?.parentFile ?: dir?.let { File(it) }
         if (targetDir == null) {
-            Toast.makeText(context, "No folder to save into", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, R.string.notes_no_folder_to_save, Toast.LENGTH_SHORT).show()
             return
         }
-        val safe = title.trim().ifBlank { "Note" }.replace(Regex("[/\\\\:*?\"<>|]"), "_")
+        val safe = title.trim().ifBlank { context.getString(R.string.notes_note_title) }
+            .replace(Regex("[/\\\\:*?\"<>|]"), "_")
         val ext = existing?.extension?.takeIf { it.isNotBlank() } ?: "md"
         val md = note.markdown
         val keepDiskVersion = replacedWhileEditing
@@ -204,10 +213,10 @@ fun NoteEditorScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
                 RemoteNotes.notifyChanged(savedPath) // a note in an account folder goes up to the server now
                 com.opensync.foldersync.widget.NotesWidgetProvider.notifyChanged(context)
                 com.opensync.foldersync.widget.SingleNoteWidgetProvider.notifyChanged(context)
-                Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, R.string.notes_saved, Toast.LENGTH_SHORT).show()
                 onSaved(savedPath)
             } else {
-                Toast.makeText(context, "Couldn't save note here", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, R.string.notes_save_failed, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -224,72 +233,74 @@ fun NoteEditorScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
             TopAppBar(
                 title = {
                     val label = when {
-                        existing == null -> "New note"
-                        preview -> "Note"
-                        else -> "Edit note"
+                        existing == null -> context.getString(R.string.notes_new_note_title)
+                        preview -> context.getString(R.string.notes_note_title)
+                        else -> context.getString(R.string.notes_edit_note_title)
                     }
                     Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
                 navigationIcon = {
                     IconButton(onClick = { leave() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
                 actions = {
                     IconButton(onClick = { shareText() }, enabled = loaded) {
-                        Icon(Icons.Filled.Share, contentDescription = "Share")
+                        Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.share))
                     }
                     if (!preview) {
                         IconButton(onClick = { showFind = !showFind }) {
-                            Icon(Icons.Filled.FindReplace, contentDescription = "Find & replace")
+                            Icon(Icons.Filled.FindReplace, contentDescription = stringResource(R.string.notes_find_replace))
                         }
                     }
                     IconButton(onClick = { preview = !preview }) {
                         Icon(
                             if (preview) Icons.Filled.Edit else Icons.Filled.Visibility,
-                            contentDescription = if (preview) "Edit" else "Preview"
+                            contentDescription = stringResource(if (preview) R.string.edit else R.string.notes_preview)
                         )
                     }
                     IconButton(onClick = { save() }, enabled = loaded && !saving) {
-                        Icon(Icons.Filled.Check, contentDescription = "Save")
+                        Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.save))
                     }
                     // Export / vault / delete / "share the file itself" live in the overflow so the
                     // bar still fits once Share is a first-class action.
                     Box {
                         IconButton(onClick = { overflow = true }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "More")
+                            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more))
                         }
                         DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
                             DropdownMenuItem(
-                                text = { Text("Export…") },
+                                text = { Text(stringResource(R.string.notes_export_menu)) },
                                 leadingIcon = { Icon(Icons.Filled.FileDownload, contentDescription = null) },
                                 enabled = loaded,
                                 onClick = { overflow = false; showExport = true }
                             )
                             if (existing != null) {
                                 DropdownMenuItem(
-                                    text = { Text("Share file (.${existing.extension.lowercase()})") },
+                                    text = {
+                                        Text(stringResource(R.string.notes_share_file, existing.extension.lowercase()))
+                                    },
                                     leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
                                     onClick = { overflow = false; ShareUtil.shareFiles(context, listOf(existing)) }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Move to vault") },
+                                    text = { Text(stringResource(R.string.move_to_vault)) },
                                     leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
                                     onClick = {
                                         overflow = false
                                         when {
                                             !VaultManager.exists() -> Toast.makeText(
-                                                context, "Create a vault first (Vault tab).", Toast.LENGTH_LONG
+                                                context, R.string.notes_create_vault_first, Toast.LENGTH_LONG
                                             ).show()
                                             !VaultManager.isUnlocked -> Toast.makeText(
-                                                context, "Unlock the vault first (Vault tab).", Toast.LENGTH_LONG
+                                                context, R.string.notes_unlock_vault_first, Toast.LENGTH_LONG
                                             ).show()
                                             else -> showVaultConfirm = true
                                         }
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Delete note") },
+                                    text = { Text(stringResource(R.string.notes_delete_note)) },
                                     leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
                                     onClick = { overflow = false; showDeleteConfirm = true }
                                 )
@@ -306,7 +317,7 @@ fun NoteEditorScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
-                label = { Text("Title") },
+                label = { Text(stringResource(R.string.notes_title_field)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
             )
@@ -337,15 +348,16 @@ fun NoteEditorScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
                 RichNoteEditor(
                     state = note,
                     modifier = Modifier.fillMaxWidth().weight(1f),
+                    placeholder = stringResource(R.string.notes_write_note),
                     extraTools = {
                         IconButton(onClick = { note.insertText("1. ") }) {
-                            Icon(Icons.Filled.FormatListNumbered, contentDescription = "Numbered list")
+                            Icon(Icons.Filled.FormatListNumbered, contentDescription = stringResource(R.string.notes_numbered_list))
                         }
                         IconButton(onClick = {
                             val atLineStart = note.selection.min == note.doc.lineStart(note.selection.min)
                             note.insertText((if (atLineStart) "" else "\n") + "| Column 1 | Column 2 |\n| --- | --- |\n| Cell | Cell |\n")
                         }) {
-                            Icon(Icons.Filled.TableChart, contentDescription = "Table")
+                            Icon(Icons.Filled.TableChart, contentDescription = stringResource(R.string.notes_table))
                         }
                     }
                 )
@@ -355,30 +367,32 @@ fun NoteEditorScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
 
     if (showExport) {
         NoteExportDialog(
-            source = { ExportSource(title.trim().ifBlank { "Note" }, note.markdown, baseDir) },
+            source = {
+                ExportSource(title.trim().ifBlank { context.getString(R.string.notes_note_title) }, note.markdown, baseDir)
+            },
             onDismiss = { showExport = false }
         )
     }
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Delete note?") },
-            text = { Text("This note will be permanently deleted.") },
+            title = { Text(stringResource(R.string.notes_delete_note_confirm)) },
+            text = { Text(stringResource(R.string.notes_delete_note_message)) },
             confirmButton = {
-                TextButton(onClick = { showDeleteConfirm = false; deleteNote() }) { Text("Delete") }
+                TextButton(onClick = { showDeleteConfirm = false; deleteNote() }) { Text(stringResource(R.string.delete)) }
             },
-            dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text(stringResource(R.string.cancel)) } }
         )
     }
     if (showVaultConfirm) {
         AlertDialog(
             onDismissRequest = { showVaultConfirm = false },
-            title = { Text("Move to vault?") },
-            text = { Text("This note will be encrypted into the vault and removed from your notes folder.") },
+            title = { Text(stringResource(R.string.move_to_vault_confirm)) },
+            text = { Text(stringResource(R.string.notes_vault_note_message)) },
             confirmButton = {
-                TextButton(onClick = { showVaultConfirm = false; vaultNote() }) { Text("Move") }
+                TextButton(onClick = { showVaultConfirm = false; vaultNote() }) { Text(stringResource(R.string.move)) }
             },
-            dismissButton = { TextButton(onClick = { showVaultConfirm = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showVaultConfirm = false }) { Text(stringResource(R.string.cancel)) } }
         )
     }
     if (confirmLeave) {
@@ -395,16 +409,17 @@ fun NoteEditorScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
 fun UnsavedChangesDialog(onSave: () -> Unit, onDiscard: () -> Unit, onCancel: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("Save changes?") },
-        text = { Text("This note has changes that haven't been saved.") },
-        confirmButton = { TextButton(onClick = onSave) { Text("Save") } },
+        title = { Text(stringResource(R.string.notes_save_changes)) },
+        text = { Text(stringResource(R.string.notes_unsaved_changes)) },
+        confirmButton = { TextButton(onClick = onSave) { Text(stringResource(R.string.save)) } },
         dismissButton = {
-            TextButton(onClick = onCancel) { Text("Cancel") }
-            TextButton(onClick = onDiscard) { Text("Don't save") }
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+            TextButton(onClick = onDiscard) { Text(stringResource(R.string.notes_discard_changes)) }
         }
     )
 }
 
+/** Renders the find replace bar UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun FindReplaceBar(
     find: String,
@@ -419,21 +434,21 @@ private fun FindReplaceBar(
             OutlinedTextField(
                 value = find,
                 onValueChange = onFind,
-                label = { Text("Find") },
+                label = { Text(stringResource(R.string.notes_find)) },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
-            TextButton(onClick = onNext) { Text("Next") }
+            TextButton(onClick = onNext) { Text(stringResource(R.string.notes_next)) }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = replace,
                 onValueChange = onReplace,
-                label = { Text("Replace with") },
+                label = { Text(stringResource(R.string.notes_replace_with)) },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
-            TextButton(onClick = onReplaceAll) { Text("All") }
+            TextButton(onClick = onReplaceAll) { Text(stringResource(R.string.notes_all)) }
         }
     }
 }

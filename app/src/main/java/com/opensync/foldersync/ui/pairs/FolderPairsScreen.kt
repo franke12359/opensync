@@ -1,5 +1,7 @@
 package com.opensync.foldersync.ui.pairs
 
+import android.os.Environment
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,7 +33,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -40,21 +41,26 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.opensync.foldersync.Graph
+import com.opensync.foldersync.R
 import com.opensync.foldersync.data.FolderPair
+import com.opensync.foldersync.data.Account
 import com.opensync.foldersync.data.ScheduleMode
 import com.opensync.foldersync.data.SyncDirection
 import com.opensync.foldersync.data.SyncMode
 import com.opensync.foldersync.sync.ActiveSync
 import com.opensync.foldersync.sync.SyncProgressBus
+import com.opensync.foldersync.ui.PermissionUtil
 import com.opensync.foldersync.ui.components.StoragePermissionBanner
 import com.opensync.foldersync.ui.formatTimestamp
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -68,14 +74,22 @@ class FolderPairsViewModel : ViewModel() {
     val activeSyncs = SyncProgressBus.active
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
+    /** Observes account IDs so removed remote targets can be reported on their pair cards. */
+    val accounts = db.accountDao().observeAll()
+        .map { accounts -> accounts.associateBy { it.id } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** Synchronizes now with its remote or local counterpart. */
     fun syncNow(id: Long) = Graph.syncManager.enqueueOneTime(id)
 
+    /** Cancels the pending sync and clears its staged state. */
     fun cancelSync(pairId: Long) = viewModelScope.launch {
         Graph.syncManager.cancelSync(pairId)
         // Cancelling clears any recurring schedule too; restore it for scheduled pairs.
         db.folderPairDao().getById(pairId)?.let { Graph.syncManager.schedulePair(it) }
     }
 
+    /** Updates enabled in the current state. */
     fun setEnabled(pair: FolderPair, enabled: Boolean) = viewModelScope.launch {
         val updated = pair.copy(enabled = enabled)
         db.folderPairDao().update(updated)
@@ -83,6 +97,7 @@ class FolderPairsViewModel : ViewModel() {
     }
 }
 
+/** Renders the folder pairs screen UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FolderPairsScreen(
@@ -93,35 +108,38 @@ fun FolderPairsScreen(
 ) {
     val pairs by vm.pairs.collectAsState()
     val activeSyncs by vm.activeSyncs.collectAsState()
+    val accounts by vm.accounts.collectAsState()
     val showExplanations = remember { mutableStateOf(false) }
+    val hasAllFilesAccess = PermissionUtil.hasAllFilesAccess()
+    val externalStorageRoot = Environment.getExternalStorageDirectory().absolutePath
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Folder pairs") },
+                title = { Text(stringResource(R.string.folder_pairs_title)) },
                 navigationIcon = {
-                    IconButton(onClick = openDrawer) { Icon(Icons.Filled.Menu, contentDescription = "Menu") }
+                    IconButton(onClick = openDrawer) { Icon(Icons.Filled.Menu, contentDescription = stringResource(R.string.menu)) }
                 }
             )
         },
         floatingActionButton = {
             FloatingActionButton(onClick = onAdd) {
-                Icon(Icons.Filled.Add, contentDescription = "Add folder pair")
+                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_folder_pair))
             }
         }
     ) { inner ->
         Column(Modifier.padding(inner).fillMaxSize()) {
             OutlinedButton(
                 onClick = { showExplanations.value = true },
-                modifier = Modifier.align(Alignment.End).padding(horizontal = 16.dp)
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(horizontal = 16.dp)
             ) {
-                Text("Explanations")
+                Text(stringResource(R.string.explanations))
             }
             StoragePermissionBanner(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             if (pairs.isEmpty()) {
                 EmptyMessage(
                     Modifier.weight(1f),
-                    "No folder pairs yet.\nTap + to create your first sync."
+                    stringResource(R.string.empty_folder_pairs)
                 )
             } else {
                 val listState = rememberLazyListState()
@@ -135,6 +153,9 @@ fun FolderPairsScreen(
                         FolderPairCard(
                             pair = pair,
                             active = activeSyncs[pair.id],
+                            accounts = accounts,
+                            hasAllFilesAccess = hasAllFilesAccess,
+                            externalStorageRoot = externalStorageRoot,
                             onClick = { onEdit(pair.id) },
                             onSync = { vm.syncNow(pair.id) },
                             onCancel = { vm.cancelSync(pair.id) },
@@ -149,47 +170,54 @@ fun FolderPairsScreen(
     if (showExplanations.value) {
         AlertDialog(
             onDismissRequest = { showExplanations.value = false },
-            title = { Text("Status explanations") },
+            title = { Text(stringResource(R.string.status_explanations)) },
             text = {
                 Column(
                     Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    StatusExplanation("Starting…", "The sync has started and is connecting to the selected folders.")
-                    StatusExplanation("Scanning…", "OpenSync is listing both folders and comparing their files. The number of files to process is not known yet.")
-                    StatusExplanation("↑ filename", "The file is being copied from the phone's local folder to the remote folder, for example during a backup.")
-                    StatusExplanation("↓ filename", "The file is being copied from the remote folder to the phone's local folder.")
-                    StatusExplanation("Delete orphans: On / Off", "Shows whether missing files are deleted at the destination. In Backup mode, deletion is always off so files removed from the phone remain on the remote target.")
-                    StatusExplanation("xx% current file", "Approximate progress for the file shown above. It covers transfer and integrity verification; it is separate from the overall progress bar.")
-                    StatusExplanation("n / total files", "The current position in the files being processed. This is an overall count, not the percentage of the current file.")
-                    StatusExplanation("Copied…, deleted…, conflict(s)", "Summary of the completed sync. In Backup mode, files deleted on the phone are not deleted from the remote folder.")
-                    StatusExplanation("Error: …", "The sync could not complete. The text after the prefix gives the reported reason; check the folder access, connection, or account settings.")
-                    StatusExplanation("Not synced", "No completed sync status has been recorded for this folder pair yet.")
-                    StatusExplanation("Folder pair name", "Tap a folder pair name to open that pair's settings page.")
+                    StatusExplanation(R.string.status_starting, R.string.status_starting_explanation)
+                    StatusExplanation(R.string.status_scanning, R.string.status_scanning_explanation)
+                    StatusExplanation(R.string.status_upload_file, R.string.status_upload_explanation)
+                    StatusExplanation(R.string.status_download_file, R.string.status_download_explanation)
+                    StatusExplanation(R.string.status_delete_orphans, R.string.status_delete_orphans_explanation)
+                    StatusExplanation(R.string.status_current_file_percent, R.string.status_current_file_explanation)
+                    StatusExplanation(R.string.status_file_count, R.string.status_file_count_explanation)
+                    StatusExplanation(R.string.status_summary_example, R.string.status_summary_explanation)
+                    StatusExplanation(R.string.status_error_example, R.string.status_error_explanation)
+                    StatusExplanation(R.string.status_not_synced, R.string.status_not_synced_explanation)
+                    StatusExplanation(R.string.status_folder_pair_name, R.string.status_folder_pair_name_explanation)
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showExplanations.value = false }) {
-                    Text("Close")
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    OutlinedButton(onClick = { showExplanations.value = false }) {
+                        Text(stringResource(R.string.close))
+                    }
                 }
             }
         )
     }
 }
 
+/** Renders the status explanation UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
-private fun StatusExplanation(label: String, description: String) {
+private fun StatusExplanation(labelRes: Int, descriptionRes: Int) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, style = MaterialTheme.typography.titleSmall)
-        Text(description, style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(labelRes), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(descriptionRes), style = MaterialTheme.typography.bodyMedium)
     }
 }
 
+/** Renders the folder pair card UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FolderPairCard(
     pair: FolderPair,
     active: ActiveSync?,
+    accounts: Map<Long, Account>?,
+    hasAllFilesAccess: Boolean,
+    externalStorageRoot: String,
     onClick: () -> Unit,
     onSync: () -> Unit,
     onCancel: () -> Unit,
@@ -199,7 +227,7 @@ private fun FolderPairCard(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    pair.name.ifBlank { "(unnamed)" },
+                    pair.name.ifBlank { stringResource(R.string.unnamed) },
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
@@ -219,7 +247,8 @@ private fun FolderPairCard(
                 style = MaterialTheme.typography.bodySmall
             )
             Text(
-                "Delete orphans: ${if (deleteOrphansEnabled(pair)) "On" else "Off"}",
+                stringResource(R.string.delete_orphans_state,
+                    stringResource(if (deleteOrphansEnabled(pair)) R.string.on else R.string.off)),
                 style = MaterialTheme.typography.bodySmall
             )
             Text(
@@ -233,18 +262,59 @@ private fun FolderPairCard(
             if (active != null) {
                 ActiveSyncSection(active = active, onCancel = onCancel)
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                SyncConditions(
+                    pair = pair,
+                    accounts = accounts,
+                    hasAllFilesAccess = hasAllFilesAccess,
+                    externalStorageRoot = externalStorageRoot
+                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        "${formatTimestamp(pair.lastSyncTime)}  •  ${pair.lastStatus.ifBlank { "Not synced" }}",
+                        "${formatTimestamp(pair.lastSyncTime)}  •  ${pair.lastStatus.ifBlank { stringResource(R.string.status_not_synced) }}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    IconButton(onClick = onSync) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = "Sync now")
+                    OutlinedButton(onClick = onSync, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = stringResource(R.string.sync_now))
                     }
                 }
             }
+        }
+    }
+}
+
+/** Shows the configured prerequisites and missing setup that explain why this pair may not run. */
+@Composable
+private fun SyncConditions(
+    pair: FolderPair,
+    accounts: Map<Long, Account>?,
+    hasAllFilesAccess: Boolean,
+    externalStorageRoot: String
+) {
+    val conditions = FolderPairSyncConditions.evaluate(
+        pair = pair,
+        accounts = accounts,
+        hasAllFilesAccess = hasAllFilesAccess,
+        externalStorageRoot = externalStorageRoot
+    )
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(stringResource(R.string.sync_conditions_title), style = MaterialTheme.typography.labelMedium)
+        conditions.forEach { condition ->
+            val message = when (condition) {
+                FolderPairSyncConditions.Condition.AUTOMATIC_SYNC_DISABLED -> R.string.sync_condition_disabled
+                FolderPairSyncConditions.Condition.MANUAL_ONLY -> R.string.sync_condition_manual
+                FolderPairSyncConditions.Condition.LOCAL_FOLDER_MISSING -> R.string.sync_condition_local_folder_missing
+                FolderPairSyncConditions.Condition.REMOTE_ACCOUNT_MISSING -> R.string.sync_condition_remote_account_missing
+                FolderPairSyncConditions.Condition.SHARED_STORAGE_PERMISSION_MISSING -> R.string.sync_condition_storage_permission
+                FolderPairSyncConditions.Condition.INVALID_INTERVAL -> R.string.sync_condition_invalid_interval
+                FolderPairSyncConditions.Condition.NETWORK_REQUIRED -> R.string.sync_condition_network_required
+                FolderPairSyncConditions.Condition.UNMETERED_NETWORK_REQUIRED -> R.string.sync_condition_unmetered_required
+                FolderPairSyncConditions.Condition.CHARGING_REQUIRED -> R.string.sync_condition_charging_required
+                FolderPairSyncConditions.Condition.NO_SCHEDULED_DAYS -> R.string.sync_condition_no_scheduled_days
+                FolderPairSyncConditions.Condition.SCHEDULED_RUN -> R.string.sync_condition_scheduled
+            }
+            Text("• ${stringResource(message)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -258,34 +328,58 @@ private fun ActiveSyncSection(active: ActiveSync, onCancel: () -> Unit) {
         } else {
             LinearProgressIndicator(progress = { active.fraction }, modifier = Modifier.fillMaxWidth())
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+        Column {
+            if (active.indeterminate) {
                 Text(
-                    active.message.ifBlank { "Syncing…" },
+                    active.message.ifBlank { stringResource(R.string.syncing_ellipsis) },
                     style = MaterialTheme.typography.labelMedium
                 )
-                val counts = if (active.total > 0) "${active.done} / ${active.total} files" else "Scanning…"
                 Text(
-                    listOfNotNull(active.filePercent?.let { "$it% current file" }, counts)
-                        .joinToString(" · "),
+                    stringResource(R.string.status_scanning),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            } else {
+                Text(stringResource(R.string.sync_total_files, active.total), style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(R.string.sync_completed_files, active.done), style = MaterialTheme.typography.labelSmall)
+                Text(
+                    stringResource(R.string.sync_remaining_files, (active.total - active.done).coerceAtLeast(0)),
+                    style = MaterialTheme.typography.labelSmall
+                )
+                if (active.filePercent != null && active.message.isNotBlank()) {
+                    Text(active.message, style = MaterialTheme.typography.labelMedium)
+                }
+                active.filePercent?.let { percent ->
+                    Text(
+                        stringResource(R.string.current_file_percent, percent),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.sync_cancel)) }
+            }
         }
     }
 }
 
+/** Renders the mode label UI from its current state and forwards user actions to the relevant callbacks. */
+@Composable
 private fun modeLabel(pair: FolderPair): String? = when (pair.syncMode) {
-    SyncMode.BACKUP -> "Backup"
-    SyncMode.TWO_WAY -> "Two-way sync"
+    SyncMode.BACKUP -> stringResource(R.string.backup)
+    SyncMode.TWO_WAY -> stringResource(R.string.sync_two_way)
     SyncMode.LEGACY -> null
 }
 
+/** Deletes orphans enabled from the selected storage. */
 private fun deleteOrphansEnabled(pair: FolderPair): Boolean =
     pair.syncMode != SyncMode.BACKUP && pair.deleteOrphans
 
+/** Provides the direction arrow result required by the folder pairs screen component. */
 private fun directionArrow(pair: FolderPair): String = when (pair.syncMode) {
     SyncMode.BACKUP -> "↑"
     SyncMode.TWO_WAY -> "↔"
@@ -296,27 +390,44 @@ private fun directionArrow(pair: FolderPair): String = when (pair.syncMode) {
     }
 }
 
+/** Renders the remote label UI from its current state and forwards user actions to the relevant callbacks. */
+@Composable
 private fun remoteLabel(pair: FolderPair): String {
-    val target = if (pair.remoteAccountId == null) "Local" else "Remote"
-    return "$target: ${pair.remoteFolder.ifBlank { "/" }}"
+    val targetRes = if (pair.remoteAccountId == null) R.string.local_target else R.string.remote_target
+    return stringResource(targetRes, pair.remoteFolder.ifBlank { "/" })
 }
 
+/** Renders the schedule label UI from its current state and forwards user actions to the relevant callbacks. */
+@Composable
 private fun scheduleLabel(pair: FolderPair): String = when (pair.scheduleMode) {
-    ScheduleMode.MANUAL -> "Manual"
+    ScheduleMode.MANUAL -> stringResource(R.string.manual)
     ScheduleMode.INTERVAL ->
-        if (pair.scheduleMinutes > 0) "Every ${pair.scheduleMinutes} min" else "Manual"
-    ScheduleMode.DAILY -> "Daily at %02d:%02d%s".format(
-        pair.dailyHour, pair.dailyMinute, daysSuffix(pair.daysOfWeek)
+        if (pair.scheduleMinutes > 0) stringResource(R.string.every_minutes, pair.scheduleMinutes)
+        else stringResource(R.string.manual)
+    ScheduleMode.DAILY -> stringResource(R.string.daily_at,
+        "%02d:%02d".format(pair.dailyHour, pair.dailyMinute), daysSuffix(pair.daysOfWeek)
     )
 }
 
+/** Provides the days suffix result required by the folder pairs screen component. */
+@Composable
 private fun daysSuffix(mask: Int): String {
     if (mask == 0 || mask == 0b1111111) return ""
-    val letters = listOf("Su", "Mo", "Tu", "We", "Th", "Fr", "Sa")
+    val letters = listOf(
+        stringResource(R.string.day_sunday_short),
+        stringResource(R.string.day_monday_short),
+        stringResource(R.string.day_tuesday_short),
+        stringResource(R.string.day_wednesday_short),
+        stringResource(R.string.day_thursday_short),
+        stringResource(R.string.day_friday_short),
+        stringResource(R.string.day_saturday_short)
+    )
     val on = letters.filterIndexed { i, _ -> (mask shr i) and 1 == 1 }
-    return " (${on.joinToString(",")})"
+    if (on.isEmpty()) return ""
+    return " (${on.joinToString(", ")})"
 }
 
+/** Renders the empty message UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun EmptyMessage(modifier: Modifier = Modifier, text: String) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

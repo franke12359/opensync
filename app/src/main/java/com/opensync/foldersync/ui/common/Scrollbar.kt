@@ -45,15 +45,19 @@ private object Sb {
 
 private data class SbMetrics(val thumbTop: Float, val thumbHeight: Float, val dragScale: Float)
 
+/** Provides the vertical scrollbar result required by the scrollbar component. */
 fun Modifier.verticalScrollbar(state: LazyListState, width: Dp = Sb.WIDTH, color: Color = Color.Unspecified): Modifier =
     scrollbar({ state.isScrollInProgress }, { v -> lazyListMetrics(state, v) }, { d -> state.dispatchRawDelta(d) }, width, color)
 
+/** Provides the vertical scrollbar result required by the scrollbar component. */
 fun Modifier.verticalScrollbar(state: LazyGridState, width: Dp = Sb.WIDTH, color: Color = Color.Unspecified): Modifier =
     scrollbar({ state.isScrollInProgress }, { v -> lazyGridMetrics(state, v) }, { d -> state.dispatchRawDelta(d) }, width, color)
 
+/** Provides the vertical scrollbar result required by the scrollbar component. */
 fun Modifier.verticalScrollbar(state: ScrollState, width: Dp = Sb.WIDTH, color: Color = Color.Unspecified): Modifier =
     scrollbar({ state.isScrollInProgress }, { v -> scrollStateMetrics(state, v) }, { d -> state.dispatchRawDelta(d) }, width, color)
 
+/** Provides the scrollbar result required by the scrollbar component. */
 private fun Modifier.scrollbar(
     scrolling: () -> Boolean,
     metrics: (Float) -> SbMetrics?,
@@ -116,6 +120,7 @@ private fun Modifier.scrollbar(
         }
 }
 
+/** Provides the lazy list metrics result required by the scrollbar component. */
 private fun lazyListMetrics(state: LazyListState, viewport: Float): SbMetrics? {
     val info = state.layoutInfo
     val visible = info.visibleItemsInfo
@@ -129,6 +134,7 @@ private fun lazyListMetrics(state: LazyListState, viewport: Float): SbMetrics? {
     return thumb(scrolled, viewport, contentHeight)
 }
 
+/** Provides the lazy grid metrics result required by the scrollbar component. */
 private fun lazyGridMetrics(state: LazyGridState, viewport: Float): SbMetrics? {
     val info = state.layoutInfo
     val visible = info.visibleItemsInfo
@@ -145,6 +151,7 @@ private fun lazyGridMetrics(state: LazyGridState, viewport: Float): SbMetrics? {
     return thumb(scrolled, viewport, contentHeight)
 }
 
+/** Provides the scroll state metrics result required by the scrollbar component. */
 private fun scrollStateMetrics(state: ScrollState, viewport: Float): SbMetrics? {
     if (state.maxValue == 0 || state.maxValue == Int.MAX_VALUE) return null
     val contentHeight = viewport + state.maxValue
@@ -152,6 +159,7 @@ private fun scrollStateMetrics(state: ScrollState, viewport: Float): SbMetrics? 
     return thumb(scrolled, viewport, contentHeight)
 }
 
+/** Provides the thumb result required by the scrollbar component. */
 private fun thumb(scrolled: Float, viewport: Float, contentHeight: Float): SbMetrics {
     val thumbHeight = (viewport / contentHeight * viewport).coerceIn(Sb.MIN_THUMB, viewport)
     val maxTravel = viewport - thumbHeight

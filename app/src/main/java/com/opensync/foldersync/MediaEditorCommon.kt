@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -125,6 +126,7 @@ internal class EditHistory<T>(private val limit: Int = 60) {
         lastKey = key
     }
 
+    /** Provides the undo result required by the media editor common component. */
     fun undo(current: T): T? {
         val prev = past.removeLastOrNull() ?: return null
         future.addLast(current)
@@ -132,6 +134,7 @@ internal class EditHistory<T>(private val limit: Int = 60) {
         return prev
     }
 
+    /** Provides the redo result required by the media editor common component. */
     fun redo(current: T): T? {
         val next = future.removeLastOrNull() ?: return null
         past.addLast(current)
@@ -294,6 +297,7 @@ internal val FILTERS = listOf(
     }
 )
 
+/** Provides the contrast matrix result required by the media editor common component. */
 private fun contrastMatrix(c: Float): GfxColorMatrix {
     val t = 128f * (1f - c)
     return GfxColorMatrix(
@@ -306,6 +310,7 @@ private fun contrastMatrix(c: Float): GfxColorMatrix {
     )
 }
 
+/** Provides the offset matrix result required by the media editor common component. */
 private fun offsetMatrix(r: Float = 0f, g: Float = 0f, b: Float = 0f): GfxColorMatrix =
     GfxColorMatrix(
         floatArrayOf(
@@ -367,13 +372,14 @@ internal fun TonePanel(
 ) {
     val control = TONE_CONTROLS[selected.coerceIn(0, TONE_CONTROLS.lastIndex)]
     val value = control.get(color, tone)
+    /** Updates the current value in the current state. */
     fun set(v: Float) {
         val (c, t) = control.set(color, tone, v)
         onChange(c, t)
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(control.label, color = Color(0xFFDDDDDD), fontSize = 13.sp, modifier = Modifier.width(84.dp))
+            Text(stringResource(toneLabelResource(control.label)), color = Color(0xFFDDDDDD), fontSize = 13.sp, modifier = Modifier.width(84.dp))
             Slider(value = value, onValueChange = { set(it) }, valueRange = -1f..1f, modifier = Modifier.weight(1f))
             Text(
                 "${(value * 100).roundToInt()}",
@@ -388,16 +394,21 @@ internal fun TonePanel(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             item {
-                ToneChip("Auto", null, selected = false, icon = Icons.Filled.AutoFixHigh, onClick = onAuto)
+                ToneChip(stringResource(R.string.media_auto), null, selected = false, icon = Icons.Filled.AutoFixHigh, onClick = onAuto)
             }
             items(TONE_CONTROLS.size) { i ->
                 val c = TONE_CONTROLS[i]
-                ToneChip(c.label, (c.get(color, tone) * 100).roundToInt(), selected = i == selected) { onSelect(i) }
+                ToneChip(
+                    stringResource(toneLabelResource(c.label)),
+                    (c.get(color, tone) * 100).roundToInt(),
+                    selected = i == selected
+                ) { onSelect(i) }
             }
         }
     }
 }
 
+/** Renders the tone chip UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun ToneChip(label: String, value: Int?, selected: Boolean, icon: ImageVector? = null, onClick: () -> Unit) {
     Column(
@@ -427,7 +438,7 @@ internal fun FilterPanel(
         FilterThumbnails(thumb, selected, onSelect)
         if (selected != 0) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Intensity", color = Color(0xFFDDDDDD), fontSize = 13.sp, modifier = Modifier.width(90.dp))
+                Text(stringResource(R.string.media_filter_intensity), color = Color(0xFFDDDDDD), fontSize = 13.sp, modifier = Modifier.width(90.dp))
                 Slider(value = strength, onValueChange = onStrength, valueRange = 0f..1f, modifier = Modifier.weight(1f))
                 Text("${(strength * 100).toInt()}", color = Color(0xFF999999), fontSize = 12.sp, modifier = Modifier.width(36.dp))
             }
@@ -435,6 +446,7 @@ internal fun FilterPanel(
     }
 }
 
+/** Renders the filter thumbnails UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun FilterThumbnails(thumb: Bitmap?, selected: Int, onSelect: (Int) -> Unit) {
     LazyRow(
@@ -457,7 +469,7 @@ private fun FilterThumbnails(thumb: Bitmap?, selected: Int, onSelect: (Int) -> U
                     if (thumb != null) {
                         Image(
                             bitmap = thumb.asImageBitmap(),
-                            contentDescription = FILTERS[i].name,
+                            contentDescription = stringResource(filterLabelResource(i)),
                             contentScale = ContentScale.Crop,
                             colorFilter = cf,
                             modifier = Modifier.fillMaxSize()
@@ -472,7 +484,7 @@ private fun FilterThumbnails(thumb: Bitmap?, selected: Int, onSelect: (Int) -> U
                     }
                 }
                 Text(
-                    FILTERS[i].name,
+                    stringResource(filterLabelResource(i)),
                     color = if (selected == i) MaterialTheme.colorScheme.primary else Color(0xFFBBBBBB),
                     fontSize = 11.sp,
                     maxLines = 1,
@@ -484,6 +496,7 @@ private fun FilterThumbnails(thumb: Bitmap?, selected: Int, onSelect: (Int) -> U
     }
 }
 
+/** Renders the crop panel UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 internal fun CropPanel(
     aspect: Float?,
@@ -498,7 +511,7 @@ internal fun CropPanel(
     Column(Modifier.fillMaxWidth()) {
         // Straighten
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Straighten", color = Color(0xFFDDDDDD), fontSize = 13.sp, modifier = Modifier.width(90.dp))
+            Text(stringResource(R.string.media_straighten), color = Color(0xFFDDDDDD), fontSize = 13.sp, modifier = Modifier.width(90.dp))
             Slider(value = straighten, onValueChange = onStraighten, valueRange = -45f..45f, modifier = Modifier.weight(1f))
             Text("${straighten.toInt()}°", color = Color(0xFF999999), fontSize = 12.sp, modifier = Modifier.width(36.dp))
         }
@@ -511,7 +524,7 @@ internal fun CropPanel(
             items(ASPECTS) { a ->
                 val sel = a.ratio == aspect
                 Text(
-                    a.label,
+                    if (a.ratio == null) stringResource(R.string.media_free) else a.label,
                     color = if (sel) MaterialTheme.colorScheme.primary else Color(0xFFCCCCCC),
                     fontSize = 13.sp,
                     modifier = Modifier
@@ -524,10 +537,10 @@ internal fun CropPanel(
         }
         // Rotate / flip
         Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            TransformButton(Icons.Filled.Rotate90DegreesCcw, "Rotate left", onRotateLeft)
-            TransformButton(Icons.Filled.Rotate90DegreesCw, "Rotate right", onRotateRight)
-            TransformButton(Icons.Filled.Flip, "Flip H", onFlipH)
-            TransformButton(Icons.Filled.Flip, "Flip V", onFlipV, rotate = true)
+            TransformButton(Icons.Filled.Rotate90DegreesCcw, stringResource(R.string.media_rotate_left), onRotateLeft)
+            TransformButton(Icons.Filled.Rotate90DegreesCw, stringResource(R.string.media_rotate_right), onRotateRight)
+            TransformButton(Icons.Filled.Flip, stringResource(R.string.media_flip_horizontal), onFlipH)
+            TransformButton(Icons.Filled.Flip, stringResource(R.string.media_flip_vertical), onFlipV, rotate = true)
         }
     }
 }
@@ -609,6 +622,7 @@ internal fun CropOverlay(imageAspect: Float, crop: NormRect, aspect: Float?, onC
     }
 }
 
+/** Moves crop to the requested destination. */
 internal fun moveCrop(c: NormRect, dx: Float, dy: Float): NormRect {
     val l = (c.l + dx).coerceIn(0f, 1f - c.width)
     val t = (c.t + dy).coerceIn(0f, 1f - c.height)
@@ -679,6 +693,7 @@ internal fun resizeCrop(
     return NormRect(l.coerceIn(0f, 1f), t.coerceIn(0f, 1f), r.coerceIn(0f, 1f), b.coerceIn(0f, 1f))
 }
 
+/** Provides the fitted rect result required by the media editor common component. */
 private fun fittedRect(boxW: Float, boxH: Float, imageAspect: Float): Rect {
     val boxAspect = boxW / boxH
     return if (boxAspect > imageAspect) {
@@ -690,6 +705,7 @@ private fun fittedRect(boxW: Float, boxH: Float, imageAspect: Float): Rect {
     }
 }
 
+/** Provides the centered crop result required by the media editor common component. */
 internal fun centeredCrop(imageAspect: Float, ratio: Float?): NormRect {
     if (ratio == null) return NormRect()
     val normWH = ratio / imageAspect
@@ -699,6 +715,7 @@ internal fun centeredCrop(imageAspect: Float, ratio: Float?): NormRect {
     return NormRect(l, t, l + w, t + h)
 }
 
+/** Renders the transform button UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun TransformButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, rotate: Boolean = false) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onClick() }.padding(8.dp)) {
@@ -713,7 +730,7 @@ private fun TransformButton(icon: androidx.compose.ui.graphics.vector.ImageVecto
 internal fun <T> EditorToolBar(
     tools: List<T>,
     selected: T,
-    label: (T) -> String,
+    label: @Composable (T) -> String,
     icon: (T) -> ImageVector,
     onSelect: (T) -> Unit
 ) {
@@ -735,10 +752,47 @@ internal fun <T> EditorToolBar(
     }
 }
 
+/** Provides the tone label resource result required by the media editor common component. */
+private fun toneLabelResource(label: String): Int = when (label) {
+    "Brightness" -> R.string.media_brightness
+    "Exposure" -> R.string.media_exposure
+    "Contrast" -> R.string.media_contrast
+    "Highlights" -> R.string.media_highlights
+    "Shadows" -> R.string.media_shadows
+    "Saturation" -> R.string.media_saturation
+    "Warmth" -> R.string.media_warmth
+    "Tint" -> R.string.media_tint
+    "Sharpness" -> R.string.media_sharpness
+    else -> R.string.media_vignette
+}
+
+/** Filters label resource using the active criteria. */
+private fun filterLabelResource(index: Int): Int = when (index) {
+    0 -> R.string.media_filter_original
+    1 -> R.string.media_filter_vivid
+    2 -> R.string.media_filter_mono
+    3 -> R.string.media_filter_noir
+    4 -> R.string.media_filter_warm
+    5 -> R.string.media_filter_cool
+    6 -> R.string.media_filter_sepia
+    7 -> R.string.media_filter_fade
+    8 -> R.string.media_filter_bright
+    9 -> R.string.media_filter_dramatic
+    10 -> R.string.media_filter_vintage
+    11 -> R.string.media_filter_film
+    12 -> R.string.media_filter_summer
+    13 -> R.string.media_filter_autumn
+    14 -> R.string.media_filter_ocean
+    15 -> R.string.media_filter_chrome
+    else -> R.string.media_filter_silver
+}
+
+/** Scans file and refreshes its available entries. */
 internal fun scanFile(context: android.content.Context, f: File) {
     runCatching { MediaScannerConnection.scanFile(context, arrayOf(f.absolutePath), null, null) }
 }
 
+/** Provides the unique file result required by the media editor common component. */
 internal fun uniqueFile(dir: File, base: String, ext: String): File {
     var candidate = File(dir, "$base.$ext")
     var i = 1

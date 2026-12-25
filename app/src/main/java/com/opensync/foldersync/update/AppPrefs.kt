@@ -1,8 +1,10 @@
 package com.opensync.foldersync.update
 
 import android.content.Context
+import com.opensync.foldersync.backup.BackupEmailPolicy
+import com.opensync.foldersync.crypto.CryptoManager
 
-/** Small SharedPreferences wrapper for app-level settings (currently the update source). */
+/** Small SharedPreferences wrapper for app-level settings. */
 class AppPrefs(context: Context) {
     private val prefs = context.getSharedPreferences("opensync_prefs", Context.MODE_PRIVATE)
 
@@ -13,6 +15,56 @@ class AppPrefs(context: Context) {
     var updateRepo: String
         get() = prefs.getString(KEY_REPO, "") ?: ""
         set(value) { prefs.edit().putString(KEY_REPO, value).apply() }
+
+    var backupEmailEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BACKUP_EMAIL_ENABLED, false)
+        set(value) { prefs.edit().putBoolean(KEY_BACKUP_EMAIL_ENABLED, value).apply() }
+
+    var backupEmailRecipient: String
+        get() = prefs.getString(KEY_BACKUP_EMAIL_RECIPIENT, "") ?: ""
+        set(value) { prefs.edit().putString(KEY_BACKUP_EMAIL_RECIPIENT, value).apply() }
+
+    var backupSmtpHost: String
+        get() = prefs.getString(KEY_BACKUP_SMTP_HOST, "") ?: ""
+        set(value) { prefs.edit().putString(KEY_BACKUP_SMTP_HOST, value).apply() }
+
+    var backupSmtpPort: String
+        get() = prefs.getString(KEY_BACKUP_SMTP_PORT, "587") ?: "587"
+        set(value) { prefs.edit().putString(KEY_BACKUP_SMTP_PORT, value).apply() }
+
+    var backupSmtpUsername: String
+        get() = prefs.getString(KEY_BACKUP_SMTP_USERNAME, "") ?: ""
+        set(value) { prefs.edit().putString(KEY_BACKUP_SMTP_USERNAME, value).apply() }
+
+    var backupSmtpSender: String
+        get() = prefs.getString(KEY_BACKUP_SMTP_SENDER, "") ?: ""
+        set(value) { prefs.edit().putString(KEY_BACKUP_SMTP_SENDER, value).apply() }
+
+    var backupSmtpImplicitTls: Boolean
+        get() = prefs.getBoolean(KEY_BACKUP_SMTP_IMPLICIT_TLS, false)
+        set(value) { prefs.edit().putBoolean(KEY_BACKUP_SMTP_IMPLICIT_TLS, value).apply() }
+
+    var backupSmtpPassword: String
+        get() = CryptoManager.decrypt(prefs.getString(KEY_BACKUP_SMTP_PASSWORD, "") ?: "")
+        set(value) {
+            val editor = prefs.edit()
+            if (value.isEmpty()) editor.remove(KEY_BACKUP_SMTP_PASSWORD)
+            else editor.putString(KEY_BACKUP_SMTP_PASSWORD, CryptoManager.encrypt(value))
+            editor.apply()
+        }
+
+    val hasBackupSmtpPassword: Boolean
+        get() = prefs.getString(KEY_BACKUP_SMTP_PASSWORD, "").orEmpty().isNotBlank()
+
+    /** Atomically reserve the app-wide local calendar day before attempting a backup email. */
+    fun reserveBackupEmailAttempt(nowMillis: Long = System.currentTimeMillis()): Boolean =
+        synchronized(EMAIL_LIMIT_LOCK) {
+            val today = BackupEmailPolicy.localDayKey(nowMillis)
+            if (!BackupEmailPolicy.canAttempt(prefs.getString(KEY_BACKUP_EMAIL_LAST_ATTEMPT, "") ?: "", today)) {
+                return false
+            }
+            prefs.edit().putString(KEY_BACKUP_EMAIL_LAST_ATTEMPT, today).commit()
+        }
 
     /** Folder the user keeps their notes (and Samsung Notes exports) in. */
     var notesDir: String
@@ -43,17 +95,29 @@ class AppPrefs(context: Context) {
     fun singleNoteWidgetPath(widgetId: Int): String =
         prefs.getString(KEY_SINGLE_NOTE_WIDGET + widgetId, "") ?: ""
 
+    /** Updates single note widget path in the current state. */
     fun setSingleNoteWidgetPath(widgetId: Int, path: String) {
         prefs.edit().putString(KEY_SINGLE_NOTE_WIDGET + widgetId, path).apply()
     }
 
+    /** Removes single note widget from the current state. */
     fun removeSingleNoteWidget(widgetId: Int) {
         prefs.edit().remove(KEY_SINGLE_NOTE_WIDGET + widgetId).apply()
     }
 
     private companion object {
+        val EMAIL_LIMIT_LOCK = Any()
         const val KEY_OWNER = "update_owner"
         const val KEY_REPO = "update_repo"
+        const val KEY_BACKUP_EMAIL_ENABLED = "backup_email_enabled"
+        const val KEY_BACKUP_EMAIL_RECIPIENT = "backup_email_recipient"
+        const val KEY_BACKUP_SMTP_HOST = "backup_smtp_host"
+        const val KEY_BACKUP_SMTP_PORT = "backup_smtp_port"
+        const val KEY_BACKUP_SMTP_USERNAME = "backup_smtp_username"
+        const val KEY_BACKUP_SMTP_SENDER = "backup_smtp_sender"
+        const val KEY_BACKUP_SMTP_IMPLICIT_TLS = "backup_smtp_implicit_tls"
+        const val KEY_BACKUP_SMTP_PASSWORD = "backup_smtp_password_enc"
+        const val KEY_BACKUP_EMAIL_LAST_ATTEMPT = "backup_email_last_attempt"
         const val KEY_NOTES_DIR = "notes_dir"
         const val KEY_REMOTE_NOTES = "remote_notes_folders"
         const val KEY_ACTIVE_NOTES = "active_notes_folder"

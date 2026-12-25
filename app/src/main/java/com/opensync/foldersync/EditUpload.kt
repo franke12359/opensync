@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -45,6 +46,7 @@ private const val EXTRA_CLOUD_PATH = "cloud_path"
 internal data class CloudOrigin(val accountId: Long, val accountName: String, val relPath: String) {
     val folder: String get() = relPath.trim('/').substringBeforeLast('/', "")
 
+    /** Provides the put into result required by the edit upload component. */
     fun putInto(intent: Intent): Intent = intent
         .putExtra(EXTRA_CLOUD_ACCOUNT, accountId)
         .putExtra(EXTRA_CLOUD_NAME, accountName)
@@ -63,7 +65,11 @@ internal fun Activity.cloudOrigin(): CloudOrigin? {
     val i = intent ?: return null
     val id = i.getLongExtra(EXTRA_CLOUD_ACCOUNT, -1L).takeIf { it >= 0 } ?: return null
     val path = i.getStringExtra(EXTRA_CLOUD_PATH)?.trim('/')?.takeIf { it.isNotEmpty() } ?: return null
-    return CloudOrigin(id, i.getStringExtra(EXTRA_CLOUD_NAME)?.takeIf { it.isNotBlank() } ?: "the account", path)
+    return CloudOrigin(
+        id,
+        i.getStringExtra(EXTRA_CLOUD_NAME)?.takeIf { it.isNotBlank() } ?: getString(R.string.the_account),
+        path
+    )
 }
 
 /** Where a saved edit ended up, for the message shown afterwards. */
@@ -74,18 +80,30 @@ internal data class SavedEdit(
     val uploadError: String? = null // the upload failed; the edit was kept in [file] instead
 ) {
     /** The folder the edit was kept in on the phone, e.g. "Pictures/OpenSync". */
-    val keptIn: String
-        get() = file?.parentFile?.let { d -> d.parentFile?.name?.let { "$it/${d.name}" } ?: d.name } ?: "this phone"
+    fun keptIn(context: Context): String =
+        file?.parentFile?.let { d -> d.parentFile?.name?.let { "$it/${d.name}" } ?: d.name }
+            ?: context.getString(R.string.this_phone)
 
-    /** E.g. "Copy saved to Google Drive as IMG_1_edited.jpg". [what] is "Photo", "Copy", "Video"… */
-    fun message(what: String, cloud: CloudOrigin?): String {
-        val account = cloud?.accountName ?: "the account"
+    /** Formats the save result through the supplied localized resource lookup. */
+    fun message(
+        what: String,
+        cloud: CloudOrigin?,
+        getString: (Int, List<Any>) -> String
+    ): String {
+        val account = cloud?.accountName ?: getString(R.string.the_account, emptyList())
+        val keptIn = file?.parentFile?.let { d -> d.parentFile?.name?.let { "$it/${d.name}" } ?: d.name }
+            ?: getString(R.string.this_phone, emptyList())
         return when {
-            uploadError != null -> "Couldn't upload to $account ($uploadError). Saved to $keptIn on this phone instead."
-            cloudName != null && overwrote -> "$what saved to $account"
-            cloudName != null -> "$what saved to $account as $cloudName"
-            file != null && !overwrote -> "$what saved to ${file.parentFile?.name ?: "storage"}"
-            else -> "$what saved"
+            uploadError != null -> getString(
+                R.string.edit_upload_failed_message, listOf(account, uploadError, keptIn)
+            )
+            cloudName != null && overwrote -> getString(R.string.edit_saved_to_cloud, listOf(what, account))
+            cloudName != null -> getString(R.string.edit_saved_to_cloud_as, listOf(what, account, cloudName))
+            file != null && !overwrote -> getString(
+                R.string.edit_saved_to_storage,
+                listOf(what, file.parentFile?.name ?: getString(R.string.storage, emptyList()))
+            )
+            else -> getString(R.string.edit_saved, listOf(what))
         }
     }
 }
@@ -96,11 +114,12 @@ internal data class SavedEdit(
  */
 @Composable
 internal fun UploadFailedDialog(cloud: CloudOrigin?, saved: SavedEdit, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Couldn't upload to ${cloud?.accountName ?: "the account"}") },
-        text = { Text("The edit was saved on this phone in ${saved.keptIn} instead.\n\n${saved.uploadError}") },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } }
+        title = { Text(stringResource(R.string.edit_upload_failed_title, cloud?.accountName ?: context.getString(R.string.the_account))) },
+        text = { Text(stringResource(R.string.edit_upload_failed_body, saved.keptIn(context), saved.uploadError.orEmpty())) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ok)) } }
     )
 }
 
@@ -132,9 +151,9 @@ internal fun SaveProgress(title: String, fraction: Float?, detail: String? = nul
 /** [SaveProgress] while an edit uploads to [cloud]; [status] is null until the upload has connected. */
 @Composable
 internal fun UploadProgressBar(cloud: CloudOrigin?, status: UploadStatus?) = SaveProgress(
-    title = "Uploading to ${cloud?.accountName ?: "the account"}…",
+    title = stringResource(R.string.media_uploading_to, cloud?.accountName ?: stringResource(R.string.the_account)),
     fraction = status?.fraction,
-    detail = status?.let { "${it.percent}%  ·  ${it.sizes}" } ?: "Connecting…"
+    detail = status?.let { "${it.percent}%  ·  ${it.sizes}" } ?: stringResource(R.string.media_connecting)
 )
 
 /** "[base].[ext]", or "[base] (1).[ext]", "[base] (2).[ext]"… — the first not already in [taken]. */

@@ -24,6 +24,7 @@ data class FormField(
 /** Reads and writes interactive PDF form (AcroForm) fields via PDFBox. */
 object PdfForm {
 
+    /** Reads fields from the supplied source. */
     suspend fun readFields(src: File): List<FormField> = withContext(Dispatchers.IO) {
         PDDocument.load(src).use { doc ->
             val form = doc.documentCatalog.acroForm ?: return@use emptyList()
@@ -53,6 +54,7 @@ object PdfForm {
         }
     }
 
+    /** Persists the value for later use. */
     suspend fun save(src: File, dest: File, values: Map<String, String>) = withContext(Dispatchers.IO) {
         PDDocument.load(src).use { doc ->
             val form = doc.documentCatalog.acroForm

@@ -60,11 +60,13 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.opensync.foldersync.share.ShareUtil
+import com.opensync.foldersync.R
 import com.opensync.foldersync.pdf.PdfDoc
 import com.opensync.foldersync.pdf.PdfRequest
 import kotlinx.coroutines.launch
@@ -74,6 +76,7 @@ import kotlin.math.roundToInt
 private const val MAX_ZOOM = 5f
 private const val DOUBLE_TAP_ZOOM = 2.5f
 
+/** Renders the pdf viewer screen UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PdfViewerScreen(
@@ -93,14 +96,14 @@ fun PdfViewerScreen(
 
     DisposableEffect(path) {
         if (path == null) {
-            error = "No file to open"
+            error = context.getString(R.string.pdf_no_file_open)
         } else {
             try {
                 val opened = PdfDoc.open(File(path))
                 doc = opened
                 pageCount = opened.pageCount
             } catch (e: Exception) {
-                error = e.message ?: "Cannot open this PDF"
+                error = e.message ?: context.getString(R.string.pdf_cannot_open)
             }
         }
         onDispose { doc?.close() }
@@ -118,42 +121,42 @@ fun PdfViewerScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
                     }
                 },
                 actions = {
                     IconButton(onClick = { zoom = (zoom / 1.25f).coerceAtLeast(1f) }, enabled = zoom > 1f) {
-                        Icon(Icons.Filled.ZoomOut, contentDescription = "Zoom out")
+                        Icon(Icons.Filled.ZoomOut, contentDescription = stringResource(R.string.pdf_zoom_out))
                     }
                     IconButton(onClick = { zoom = (zoom * 1.25f).coerceAtMost(MAX_ZOOM) }, enabled = zoom < MAX_ZOOM) {
-                        Icon(Icons.Filled.ZoomIn, contentDescription = "Zoom in")
+                        Icon(Icons.Filled.ZoomIn, contentDescription = stringResource(R.string.pdf_zoom_in))
                     }
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "More")
+                            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more))
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
-                                text = { Text("Share") },
+                                text = { Text(stringResource(R.string.share)) },
                                 onClick = {
                                     menuOpen = false
                                     path?.let { ShareUtil.shareFiles(context, listOf(File(it))) }
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Annotate") },
+                                text = { Text(stringResource(R.string.pdf_annotate)) },
                                 onClick = { menuOpen = false; onAnnotate() }
                             )
                             DropdownMenuItem(
-                                text = { Text("Sign") },
+                                text = { Text(stringResource(R.string.pdf_sign)) },
                                 onClick = { menuOpen = false; onSign() }
                             )
                             DropdownMenuItem(
-                                text = { Text("Fill form") },
+                                text = { Text(stringResource(R.string.pdf_fill_form)) },
                                 onClick = { menuOpen = false; onFillForm() }
                             )
                             DropdownMenuItem(
-                                text = { Text("Organize pages") },
+                                text = { Text(stringResource(R.string.pdf_organize_pages)) },
                                 onClick = { menuOpen = false; onEditPages() }
                             )
                         }
@@ -278,6 +281,7 @@ private fun ZoomablePages(doc: PdfDoc, pageCount: Int, zoom: Float, onZoom: (Flo
     }
 }
 
+/** Renders the pdf page view UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun PdfPageView(doc: PdfDoc, index: Int, width: Dp, renderPx: Int) {
     // Kept across re-renders: the old bitmap stays up, stretched, until the sharper one is ready.
@@ -288,7 +292,7 @@ private fun PdfPageView(doc: PdfDoc, index: Int, width: Dp, renderPx: Int) {
     if (bmp != null) {
         Image(
             bitmap = bmp.asImageBitmap(),
-            contentDescription = "Page ${index + 1}",
+            contentDescription = stringResource(R.string.pdf_page_accessibility, index + 1),
             contentScale = ContentScale.FillBounds,
             modifier = Modifier
                 .padding(vertical = 4.dp)

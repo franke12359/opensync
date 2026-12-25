@@ -19,6 +19,7 @@ class SyncWorker(
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
 
+    /** Provides the do work result required by the sync worker component. */
     @SuppressLint("MissingPermission")
     override suspend fun doWork(): Result {
         val pairId = inputData.getLong(KEY_PAIR_ID, -1L)
@@ -57,6 +58,7 @@ class SyncWorker(
         }
     }
 
+    /** Provides the foreground info result required by the sync worker component. */
     private fun foregroundInfo(
         notifId: Int, text: String, done: Int, total: Int, indeterminate: Boolean
     ): ForegroundInfo {

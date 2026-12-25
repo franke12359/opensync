@@ -12,8 +12,10 @@ object NoteExporter {
     /** The countries that print on US Letter; everywhere else uses A4. */
     private val LETTER = setOf("US", "CA", "MX", "PH", "CL", "CO", "VE", "GT", "DO", "CR", "PA", "PR", "SV")
 
+    /** Provides the uses letter result required by the note exporter component. */
     fun usesLetter(): Boolean = Locale.getDefault().country.uppercase() in LETTER
 
+    /** Renders the content using the supplied state. */
     suspend fun render(format: ExportFormat, title: String, markdown: String, baseDir: File?): ByteArray =
         withContext(Dispatchers.Default) {
             if (format == ExportFormat.MD) return@withContext markdown.toByteArray()
