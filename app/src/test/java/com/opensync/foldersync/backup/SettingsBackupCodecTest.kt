@@ -51,7 +51,8 @@ class SettingsBackupCodecTest {
         val account = Account(
             id = 7, name = "NAS", type = AccountType.SMB, host = "vfs4", port = 445,
             username = "rich", passwordEnc = "keystore-ciphertext", basePath = "/storage",
-            useTls = true, passiveMode = false, allowSelfSigned = true, domain = "WORKGROUP"
+            useTls = true, passiveMode = false, allowSelfSigned = true, domain = "WORKGROUP",
+            sshHostKeyFingerprint = "SHA256:ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0"
         )
         val json = JSONObject(SettingsBackupCodec.accountToJson(account, "s3cret").toString())
         val (back, password) = SettingsBackupCodec.accountFromJson(json)!!

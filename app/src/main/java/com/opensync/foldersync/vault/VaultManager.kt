@@ -2,7 +2,6 @@ package com.opensync.foldersync.vault
 
 import android.content.Context
 import android.net.Uri
-import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
@@ -158,43 +157,19 @@ object VaultManager {
         return ImportResult(entry, removed)
     }
 
-    /** Delete the source file a picked [uri] points at. Uses the real path when we can find it. */
+    /** Delete only through the selected URI; never infer a path from provider-supplied metadata. */
     private fun deleteOriginal(uri: Uri): Boolean {
-        if (uri.scheme == "file") return uri.path?.let { File(it).delete() } ?: false
-        resolveFsPath(uri)?.let { path ->
-            val f = File(path)
-            if (f.exists() && f.delete()) return true
-        }
-        // Last resort: ask the document provider to delete it (needs a write grant on the document).
-        return runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, uri) }.getOrDefault(false)
-    }
-
-    /** Best-effort resolve of a content [uri] to an on-disk path (we hold All-Files access). */
-    private fun resolveFsPath(uri: Uri): String? {
-        runCatching {
-            if (DocumentsContract.isDocumentUri(ctx, uri)) {
-                val docId = DocumentsContract.getDocumentId(uri)
-                val split = docId.split(":", limit = 2)
-                if (split.size == 2) {
-                    val (type, rel) = split
-                    // Some providers hand back an absolute path directly (e.g. "raw:/storage/…").
-                    if (rel.startsWith("/") && File(rel).exists()) return rel
-                    if (type.equals("primary", ignoreCase = true)) {
-                        return Environment.getExternalStorageDirectory().absolutePath + "/" + rel
-                    }
-                    if (File("/storage/$type").exists()) return "/storage/$type/$rel"
+        return when (uri.scheme) {
+            "file" -> uri.path?.let { File(it).delete() } ?: false
+            "content" -> runCatching {
+                if (DocumentsContract.isDocumentUri(ctx, uri)) {
+                    DocumentsContract.deleteDocument(ctx.contentResolver, uri)
+                } else {
+                    ctx.contentResolver.delete(uri, null, null) > 0
                 }
-            }
+            }.getOrDefault(false)
+            else -> false
         }
-        // MediaStore-style _data column.
-        return runCatching {
-            ctx.contentResolver.query(uri, arrayOf("_data"), null, null, null)?.use { c ->
-                if (c.moveToFirst()) {
-                    val i = c.getColumnIndex("_data")
-                    if (i >= 0 && !c.isNull(i)) c.getString(i) else null
-                } else null
-            }
-        }.getOrNull()
     }
 
     /** Decrypt an entry straight to a caller-provided stream (e.g. an export target). */

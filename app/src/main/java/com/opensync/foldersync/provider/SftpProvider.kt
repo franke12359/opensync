@@ -1,9 +1,12 @@
 package com.opensync.foldersync.provider
 
 import com.jcraft.jsch.ChannelSftp
+import com.jcraft.jsch.HostKey
+import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
 import com.jcraft.jsch.SftpException
+import com.jcraft.jsch.UserInfo
 import com.opensync.foldersync.util.PathUtil
 import java.io.File
 import java.io.IOException
@@ -15,7 +18,8 @@ class SftpProvider(
     private val port: Int,
     private val username: String,
     private val password: String,
-    private val rootPath: String
+    private val rootPath: String,
+    private val hostKeyFingerprint: String = ""
 ) : StorageProvider {
 
     private var session: Session? = null
@@ -25,18 +29,28 @@ class SftpProvider(
     private fun full(rel: String) = PathUtil.join(rootPath, rel)
 
     override fun connect() {
+        val pin = SftpHostKeyPin.normalize(hostKeyFingerprint)
+            ?: throw IOException("A valid SHA256 SSH host-key fingerprint is required")
         val jsch = JSch()
+        jsch.hostKeyRepository = PinnedHostKeyRepository(pin)
         val s = jsch.getSession(username, host, if (port > 0) port else 22)
         s.setPassword(password)
         s.setConfig(Properties().apply {
-            put("StrictHostKeyChecking", "no")
+            put("StrictHostKeyChecking", "yes")
             put("PreferredAuthentications", "password,keyboard-interactive")
         })
-        s.connect(20_000)
-        val ch = s.openChannel("sftp") as ChannelSftp
-        ch.connect(20_000)
-        session = s
-        channel = ch
+        var ch: ChannelSftp? = null
+        try {
+            s.connect(20_000)
+            ch = s.openChannel("sftp") as ChannelSftp
+            ch.connect(20_000)
+            session = s
+            channel = ch
+        } catch (e: Exception) {
+            runCatching { ch?.disconnect() }
+            runCatching { s.disconnect() }
+            throw e
+        }
     }
 
     override fun listDir(relDir: String): List<RemoteFile> {
@@ -122,5 +136,21 @@ class SftpProvider(
         runCatching { session?.disconnect() }
         channel = null
         session = null
+    }
+
+    private class PinnedHostKeyRepository(private val fingerprint: String) : HostKeyRepository {
+        override fun check(host: String?, key: ByteArray?): Int =
+            if (key != null && SftpHostKeyPin.matches(fingerprint, key)) {
+                HostKeyRepository.OK
+            } else {
+                HostKeyRepository.CHANGED
+            }
+
+        override fun add(hostkey: HostKey?, ui: UserInfo?) = Unit
+        override fun remove(host: String?, type: String?) = Unit
+        override fun remove(host: String?, type: String?, key: ByteArray?) = Unit
+        override fun getKnownHostsRepositoryID(): String = "OpenSync pinned SSH host key"
+        override fun getHostKey(): Array<HostKey> = emptyArray()
+        override fun getHostKey(host: String?, type: String?): Array<HostKey> = emptyArray()
     }
 }

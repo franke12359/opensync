@@ -1,5 +1,6 @@
 package com.opensync.foldersync.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Entity
@@ -40,7 +41,8 @@ data class Account(
     val useTls: Boolean = false,
     val passiveMode: Boolean = true,
     val allowSelfSigned: Boolean = false,
-    val domain: String = ""
+    val domain: String = "",
+    @ColumnInfo(defaultValue = "''") val sshHostKeyFingerprint: String = ""
 ) {
     fun defaultPort(): Int = when (type) {
         AccountType.FTP, AccountType.FTPS -> 21

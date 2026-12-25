@@ -313,6 +313,21 @@ fun AccountEditScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (type == AccountType.SFTP) {
+                    OutlinedTextField(
+                        value = account.sshHostKeyFingerprint,
+                        onValueChange = { v -> vm.update { it.copy(sshHostKeyFingerprint = v) } },
+                        label = { Text("SSH host key fingerprint (SHA256:…)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        "Required. Get this fingerprint from the server administrator through a trusted channel. " +
+                            "Unknown or changed host keys are rejected.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 OutlinedTextField(
                     value = password,
                     onValueChange = { vm.setPassword(it) },

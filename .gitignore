@@ -13,3 +13,5 @@
 !debug.keystore
 /keystore.properties
 *.jks
+/app/release/
+*.tar.gz

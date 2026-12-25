@@ -10,8 +10,22 @@ class LocalProvider(rootPath: String) : StorageProvider {
     private val root = File(PathUtil.normalize(rootPath))
 
     /** Exposes the concrete [File] for a relative path so the engine can copy locally without a temp file. */
-    fun fileFor(relPath: String): File =
-        if (relPath.isEmpty()) root else File(root, relPath)
+    fun fileFor(relPath: String): File {
+        val normalized = PathUtil.normalize(relPath)
+        if (normalized.isEmpty()) return root
+        if (normalized.startsWith("/") || normalized.split('/').any {
+                it.isEmpty() || it == "." || it == ".." || it.contains('\u0000')
+            }
+        ) {
+            throw IOException("Path must stay relative to the configured folder")
+        }
+
+        val file = File(root, normalized)
+        if (!file.canonicalFile.toPath().startsWith(root.canonicalFile.toPath())) {
+            throw IOException("Path escapes the configured folder")
+        }
+        return file
+    }
 
     override fun connect() {
         if (!root.exists()) {
@@ -24,7 +38,8 @@ class LocalProvider(rootPath: String) : StorageProvider {
 
     override fun listDir(relDir: String): List<RemoteFile> {
         val dir = fileFor(relDir)
-        val children = dir.listFiles() ?: return emptyList()
+        if (!dir.isDirectory) throw IOException("Cannot list directory: ${dir.absolutePath}")
+        val children = dir.listFiles() ?: throw IOException("Cannot list directory: ${dir.absolutePath}")
         return children.map {
             RemoteFile(
                 relPath = PathUtil.childRel(relDir, it.name),

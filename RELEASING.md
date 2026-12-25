@@ -1,59 +1,52 @@
-# Releasing OpenSync
+# OpenSync veröffentlichen
 
-Releases are built and published automatically by GitHub Actions
-([.github/workflows/release.yml](.github/workflows/release.yml)). You never build or upload an
-APK by hand.
+GitHub Actions baut und veröffentlicht Releases über
+[`.github/workflows/release.yml`](.github/workflows/release.yml). Ein APK muss für den regulären
+Release-Ablauf nicht manuell gebaut oder hochgeladen werden.
 
-## Cut a release
+## Release auslösen
 
-Push a version tag:
+Einen Versions-Tag pushen:
 
 ```bash
 git tag v1.3
 git push origin v1.3
 ```
 
-That triggers the pipeline, which:
-1. builds a **signed release APK** (version taken from the tag),
-2. creates a **GitHub Release** for that tag with the APK attached and auto-generated notes.
+Der Workflow baut ein signiertes Release-APK und veröffentlicht es als GitHub Release mit
+automatisch erzeugten Release Notes. Alternativ lässt sich unter **Actions → Release APK → Run
+workflow** eine Versionsnummer wie `1.3` angeben.
 
-Within a minute or two the in-app updater (**Settings → App updates**) will offer it.
+## Versionierung
 
-You can also run it manually: repo → **Actions → Release APK → Run workflow** → enter a version
-like `1.3`.
+- `versionName` wird aus dem Tag übernommen (`v1.3` wird zu `1.3`).
+- `versionCode` wird nach `major * 10000 + minor * 100 + patch` berechnet. Zum Beispiel ergeben
+  `1.3` den Wert `10300` und `1.3.1` den Wert `10301`.
+- `version.properties` gilt für lokale Builds. Im Release-Workflow überschreiben die Gradle-
+  Parameter `-PversionName` und `-PversionCode` diese Werte.
+- Versions-Tags müssen so gewählt werden, dass der resultierende `versionCode` gegenüber bereits
+  veröffentlichten Builds steigt.
 
-## Versioning
+## Signierung
 
-- **versionName** comes from the tag (`v1.3` → `1.3`). No file to edit.
-- **versionCode** is derived from the version so it always increases:
-  `major*10000 + minor*100 + patch` (e.g. `1.3` → `10300`, `1.3.1` → `10301`).
-- [version.properties](version.properties) is only used for **local dev builds**
-  (`./gradlew assembleDebug`); the pipeline overrides it with `-PversionName`/`-PversionCode`.
+Der Workflow erwartet diese GitHub-Repository-Secrets:
 
-## Signing
+- `KEYSTORE_BASE64`
+- `KEYSTORE_PASSWORD`
+- `KEY_ALIAS`
+- `KEY_PASSWORD`
 
-The workflow signs with a keystore supplied via repository **secrets**:
+Die Secret-Werte dürfen nicht in den Quellcode, in Dokumentation oder in Git eingecheckt werden.
+Für veröffentlichte Releases sollte ein dedizierter Release-Schlüssel verwendet werden; der
+Android-Debug-Schlüssel ist nicht für die Verteilung an andere Personen gedacht. Bewahre den
+Schlüssel und seine Zugangsdaten sicher und unabhängig vom Repository auf.
 
-| Secret | Current value |
-| --- | --- |
-| `KEYSTORE_BASE64` | base64 of your `~/.android/debug.keystore` |
-| `KEYSTORE_PASSWORD` | `android` |
-| `KEY_ALIAS` | `androiddebugkey` |
-| `KEY_PASSWORD` | `android` |
+Ein lokaler Release-Build kann mit `./gradlew assembleRelease` erstellt werden. Wenn im
+Projektstamm eine lokale, nicht eingecheckte `keystore.properties` mit `storeFile`,
+`storePassword`, `keyAlias` und `keyPassword` vorhanden ist, verwendet Gradle diesen Schlüssel.
+Andernfalls fällt der lokale Release-Build auf den Debug-Schlüssel zurück. Die CI-Pipeline
+konfiguriert die Signierung separat aus den oben genannten Secrets.
 
-It's currently your **debug** key, chosen so CI releases install straight over the debug build
-you already have — zero friction. It's fine for personal use.
-
-### Switching to a dedicated release key (optional, recommended if others install it)
-
-```bash
-keytool -genkey -v -keystore opensync-release.jks -alias opensync -keyalg RSA -keysize 2048 -validity 10000
-base64 -w0 opensync-release.jks > opensync-release.jks.b64   # (PowerShell: use [Convert]::ToBase64String)
-gh secret set KEYSTORE_BASE64 < opensync-release.jks.b64
-gh secret set KEYSTORE_PASSWORD   # then type your store password
-gh secret set KEY_ALIAS --body "opensync"
-gh secret set KEY_PASSWORD        # then type your key password
-```
-
-After switching keys you must **uninstall and reinstall once** (the signature changes), then all
-future updates flow normally again.
+Android akzeptiert ein Update über eine bestehende Installation nur, wenn der neue APK dieselbe
+Signaturidentität besitzt. Bei einem Schlüsselwechsel muss die alte App deinstalliert und die neue
+Version neu installiert werden; zukünftige Updates benötigen dann weiterhin den neuen Schlüssel.

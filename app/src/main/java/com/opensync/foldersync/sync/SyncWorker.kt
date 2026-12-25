@@ -7,6 +7,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
+import android.annotation.SuppressLint
 import com.opensync.foldersync.Graph
 import com.opensync.foldersync.Notifications
 import com.opensync.foldersync.data.ScheduleMode
@@ -18,6 +19,7 @@ class SyncWorker(
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
 
+    @SuppressLint("MissingPermission")
     override suspend fun doWork(): Result {
         val pairId = inputData.getLong(KEY_PAIR_ID, -1L)
         if (pairId < 0) return Result.failure()

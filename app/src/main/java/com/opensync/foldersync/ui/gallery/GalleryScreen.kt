@@ -1,3 +1,8 @@
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class
+)
 package com.opensync.foldersync.ui.gallery
 
 import android.annotation.SuppressLint
@@ -1073,8 +1078,9 @@ private fun MediaPage(
  * player shows or hides its controls by itself (paused, finished, a few seconds into playback) it
  * says so through [onControlsChange], and the bars follow that.
  */
-@SuppressLint("ClickableViewAccessibility") // taps are read from the touches; the player stays clickable
+@SuppressLint("ClickableViewAccessibility", "InflateParams") // taps are read from the touches; the player stays clickable
 @OptIn(ExperimentalLayoutApi::class)
+@androidx.media3.common.util.UnstableApi
 @Composable
 private fun VideoPlayer(
     model: Any,

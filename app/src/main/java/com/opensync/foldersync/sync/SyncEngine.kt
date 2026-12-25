@@ -9,6 +9,7 @@ import com.opensync.foldersync.provider.RemoteFile
 import com.opensync.foldersync.provider.StorageProvider
 import com.opensync.foldersync.util.PathUtil
 import java.io.File
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -105,12 +106,14 @@ class SyncEngine(
         stack.addLast("")
         while (stack.isNotEmpty()) {
             val dir = stack.removeLast()
-            val children = try {
-                p.listDir(dir)
-            } catch (e: Exception) {
-                if (dir.isEmpty()) throw e else continue
-            }
+            val children = p.listDir(dir)
             for (f in children) {
+                if (f.name.isEmpty() || f.name == "." || f.name == ".." ||
+                    f.name.contains('/') || f.name.contains('\\') || f.name.contains('\u0000') ||
+                    f.relPath != PathUtil.childRel(dir, f.name)
+                ) {
+                    throw IOException("Storage provider returned an unsafe path")
+                }
                 if (f.isDirectory) {
                     if (filter.excludesDir(f.name)) continue
                     out.dirs[f.relPath] = f

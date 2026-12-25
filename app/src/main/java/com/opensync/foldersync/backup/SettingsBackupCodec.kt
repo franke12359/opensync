@@ -99,6 +99,7 @@ object SettingsBackupCodec {
         .put("passiveMode", a.passiveMode)
         .put("allowSelfSigned", a.allowSelfSigned)
         .put("domain", a.domain)
+        .put("sshHostKeyFingerprint", a.sshHostKeyFingerprint)
 
     /**
      * Returns the account (id 0, [Account.passwordEnc] blank) and its plaintext password, or null for
@@ -117,7 +118,8 @@ object SettingsBackupCodec {
             useTls = o.optBoolean("useTls", d.useTls),
             passiveMode = o.optBoolean("passiveMode", d.passiveMode),
             allowSelfSigned = o.optBoolean("allowSelfSigned", d.allowSelfSigned),
-            domain = o.optString("domain", d.domain)
+            domain = o.optString("domain", d.domain),
+            sshHostKeyFingerprint = o.optString("sshHostKeyFingerprint", d.sshHostKeyFingerprint)
         ) to o.optString("password", "")
     }
 

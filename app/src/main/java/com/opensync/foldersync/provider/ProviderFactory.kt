@@ -40,7 +40,8 @@ object ProviderFactory {
             AccountType.SFTP ->
                 SftpProvider(
                     host = account.host, port = port, username = account.username,
-                    password = password, rootPath = PathUtil.join(account.basePath, subPath)
+                    password = password, rootPath = PathUtil.join(account.basePath, subPath),
+                    hostKeyFingerprint = account.sshHostKeyFingerprint
                 )
 
             AccountType.SMB ->
