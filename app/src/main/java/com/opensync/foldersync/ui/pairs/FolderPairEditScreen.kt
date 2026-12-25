@@ -59,6 +59,7 @@ import com.opensync.foldersync.data.Account
 import com.opensync.foldersync.data.ConflictRule
 import com.opensync.foldersync.data.FolderPair
 import com.opensync.foldersync.data.ScheduleMode
+import com.opensync.foldersync.data.SyncMode
 import com.opensync.foldersync.data.SyncDirection
 import com.opensync.foldersync.files.ExplorerLocation
 import com.opensync.foldersync.files.ExplorerRepository
@@ -231,12 +232,36 @@ fun FolderPairEditScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            val modeOptions = if (pair.syncMode == SyncMode.LEGACY) {
+                listOf(SyncMode.LEGACY, SyncMode.BACKUP, SyncMode.TWO_WAY)
+            } else {
+                listOf(SyncMode.BACKUP, SyncMode.TWO_WAY)
+            }
             DropdownField(
-                label = "Direction",
-                options = SyncDirection.entries,
-                selected = pair.direction,
-                optionLabel = { it.label },
-                onSelected = { d -> vm.update { it.copy(direction = d) } }
+                label = "Operating mode",
+                options = modeOptions,
+                selected = pair.syncMode,
+                optionLabel = { mode ->
+                    if (mode == SyncMode.LEGACY) "Previous behavior (${pair.direction.label})" else mode.label
+                },
+                onSelected = { mode ->
+                    vm.update { current ->
+                        when (mode) {
+                            SyncMode.BACKUP -> current.copy(syncMode = mode, direction = SyncDirection.TO_REMOTE)
+                            SyncMode.TWO_WAY -> current.copy(syncMode = mode, direction = SyncDirection.TWO_WAY)
+                            SyncMode.LEGACY -> current.copy(syncMode = mode)
+                        }
+                    }
+                }
+            )
+            Text(
+                when (pair.syncMode) {
+                    SyncMode.BACKUP -> "Uploads files from this device. Remote files missing locally are never deleted."
+                    SyncMode.TWO_WAY -> "Changes are reconciled on both sides; deletion behavior follows the setting below."
+                    SyncMode.LEGACY -> "This pair keeps its previous direction until you select a new mode."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             DropdownField(
@@ -250,8 +275,11 @@ fun FolderPairEditScreen(
             SwitchRow("Include subfolders", pair.includeSubfolders) { b ->
                 vm.update { it.copy(includeSubfolders = b) }
             }
-            SwitchRow("Propagate deletions (delete orphans)", pair.deleteOrphans) { b ->
-                vm.update { it.copy(deleteOrphans = b) }
+            if (pair.syncMode != SyncMode.BACKUP) {
+                SwitchRow(
+                    if (pair.syncMode == SyncMode.TWO_WAY) "Propagate deletions in both directions" else "Propagate deletions (delete orphans)",
+                    pair.deleteOrphans
+                ) { b -> vm.update { it.copy(deleteOrphans = b) } }
             }
             SwitchRow("Only on Wi-Fi", pair.requireWifi) { b ->
                 vm.update { it.copy(requireWifi = b) }

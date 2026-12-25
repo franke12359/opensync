@@ -6,6 +6,7 @@ import com.opensync.foldersync.data.ConflictRule
 import com.opensync.foldersync.data.FolderPair
 import com.opensync.foldersync.data.ScheduleMode
 import com.opensync.foldersync.data.SyncDirection
+import com.opensync.foldersync.data.SyncMode
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -72,7 +73,7 @@ class SettingsBackupCodecTest {
     fun pairSurvivesARoundTripButNotItsSyncHistory() {
         val pair = FolderPair(
             id = 3, name = "Photos", localFolder = "/storage/emulated/0/DCIM", remoteAccountId = 7,
-            remoteFolder = "sync/photos", direction = SyncDirection.TO_REMOTE,
+            remoteFolder = "sync/photos", syncMode = SyncMode.BACKUP, direction = SyncDirection.TO_REMOTE,
             conflictRule = ConflictRule.LOCAL_WINS, deleteOrphans = true, includeSubfolders = false,
             includeFilter = "*.jpg", excludeFilter = ".trash", scheduleMode = ScheduleMode.DAILY,
             scheduleMinutes = 30, dailyHour = 4, dailyMinute = 15, daysOfWeek = 0b0111110,
@@ -81,6 +82,20 @@ class SettingsBackupCodecTest {
         )
         val back = SettingsBackupCodec.pairFromJson(JSONObject(SettingsBackupCodec.pairToJson(pair).toString()))
         assertEquals(pair.copy(id = 0, lastSyncTime = 0, lastStatus = ""), back)
+    }
+
+    @Test
+    fun settingsBackupWithoutModeKeepsThePreviousDirectionBehavior() {
+        val pair = FolderPair(
+            name = "Old download pair", localFolder = "/local", direction = SyncDirection.FROM_REMOTE,
+            syncMode = SyncMode.LEGACY
+        )
+        val oldJson = SettingsBackupCodec.pairToJson(pair).apply { remove("syncMode") }
+
+        val restored = SettingsBackupCodec.pairFromJson(oldJson)
+
+        assertEquals(SyncMode.LEGACY, restored.syncMode)
+        assertEquals(SyncDirection.FROM_REMOTE, restored.direction)
     }
 
     @Test

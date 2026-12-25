@@ -23,7 +23,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.opensync.foldersync.update.AppUpdater
 import com.opensync.foldersync.update.UpdateChecker
 
-/** Checks for an update each time the app is opened, and offers to install one when it's out. */
+/** Checks for an update at most once per day while the app process is alive. */
 @Composable
 fun UpdatePrompt() {
     val context = LocalContext.current

@@ -2,14 +2,15 @@ package com.opensync.foldersync.sync
 
 import com.opensync.foldersync.data.ConflictRule
 import com.opensync.foldersync.data.FolderPair
+import com.opensync.foldersync.data.SyncMode
 import com.opensync.foldersync.data.SyncDirection
 import com.opensync.foldersync.data.SyncStateEntry
-import com.opensync.foldersync.provider.LocalProvider
 import com.opensync.foldersync.provider.RemoteFile
 import com.opensync.foldersync.provider.StorageProvider
 import com.opensync.foldersync.util.PathUtil
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -17,7 +18,7 @@ import kotlin.math.abs
 
 /**
  * Compares the local and remote trees and performs the copies/deletions required by the
- * folder pair's direction, conflict rule and filters. Two-way mode uses the previous
+ * folder pair's operating mode, conflict rule and filters. Two-way mode uses the previous
  * [SyncStateEntry] snapshot to detect which side actually changed since the last run.
  */
 class SyncEngine(
@@ -74,17 +75,25 @@ class SyncEngine(
             val localScan = scan(local, filter)
             val remoteScan = scan(remote, filter)
 
-            val newState = when (pair.direction) {
-                SyncDirection.TO_REMOTE -> {
-                    mirror(localScan, remoteScan, local, remote, progress, isCancelled, "↑")
+            val newState = when (pair.syncMode) {
+                SyncMode.BACKUP -> {
+                    mirror(localScan, remoteScan, local, remote, progress, isCancelled, "↑", deleteOrphans = false)
                     emptyList()
                 }
-                SyncDirection.FROM_REMOTE -> {
-                    mirror(remoteScan, localScan, remote, local, progress, isCancelled, "↓")
-                    emptyList()
-                }
-                SyncDirection.TWO_WAY ->
+                SyncMode.TWO_WAY ->
                     twoWay(localScan, remoteScan, prevState, progress, isCancelled)
+                SyncMode.LEGACY -> when (pair.direction) {
+                    SyncDirection.TO_REMOTE -> {
+                        mirror(localScan, remoteScan, local, remote, progress, isCancelled, "↑")
+                        emptyList()
+                    }
+                    SyncDirection.FROM_REMOTE -> {
+                        mirror(remoteScan, localScan, remote, local, progress, isCancelled, "↓")
+                        emptyList()
+                    }
+                    SyncDirection.TWO_WAY ->
+                        twoWay(localScan, remoteScan, prevState, progress, isCancelled)
+                }
             }
 
             val summary = buildString {
@@ -136,7 +145,8 @@ class SyncEngine(
         dstP: StorageProvider,
         progress: Progress?,
         isCancelled: () -> Boolean,
-        arrow: String
+        arrow: String,
+        deleteOrphans: Boolean = pair.deleteOrphans
     ) {
         for (rel in src.dirs.keys.sortedBy { depth(it) }) {
             if (!dst.dirs.containsKey(rel)) dstP.makeDir(rel)
@@ -149,12 +159,12 @@ class SyncEngine(
             val df = dst.files[rel]
             if (df == null || differs(sf, df)) {
                 progress?.update("$arrow ${PathUtil.name(rel)}", idx, total)
-                copy(srcP, dstP, rel, sf.modifiedTime)
+                copy(srcP, dstP, rel, sf.size, sf.modifiedTime)
                 copied++
                 bytes += sf.size
             }
         }
-        if (pair.deleteOrphans) {
+        if (deleteOrphans) {
             for (rel in dst.files.keys) {
                 if (!src.files.containsKey(rel)) {
                     dstP.deleteFile(rel)
@@ -205,7 +215,7 @@ class SyncEngine(
 
             when {
                 l != null && r != null -> {
-                    val bothEqual = l.size == r.size && abs(l.modifiedTime - r.modifiedTime) <= TOL
+                    val bothEqual = sameMetadata(l, r)
                     when {
                         bothEqual -> record(newState, rel, l.size, l.modifiedTime, r.size, r.modifiedTime)
                         localChanged && !remoteChanged -> {
@@ -290,7 +300,7 @@ class SyncEngine(
         newState: MutableMap<String, SyncStateEntry>
     ) {
         progress?.update("↑ ${PathUtil.name(rel)}", idx, total)
-        copy(local, remote, rel, l.modifiedTime)
+        copy(local, remote, rel, l.size, l.modifiedTime)
         copied++; bytes += l.size
         val rf = remote.stat(rel)
         record(newState, rel, l.size, l.modifiedTime, rf?.size ?: l.size, rf?.modifiedTime ?: l.modifiedTime)
@@ -301,7 +311,7 @@ class SyncEngine(
         newState: MutableMap<String, SyncStateEntry>
     ) {
         progress?.update("↓ ${PathUtil.name(rel)}", idx, total)
-        copy(remote, local, rel, r.modifiedTime)
+        copy(remote, local, rel, r.size, r.modifiedTime)
         copied++; bytes += r.size
         val lf = local.stat(rel)
         record(newState, rel, lf?.size ?: r.size, lf?.modifiedTime ?: r.modifiedTime, r.size, r.modifiedTime)
@@ -316,34 +326,104 @@ class SyncEngine(
 
     // --- Copy primitive ---
 
-    private fun copy(from: StorageProvider, to: StorageProvider, rel: String, mtime: Long) {
-        val srcFile = (from as? LocalProvider)?.fileFor(rel)
-        val dstFile = (to as? LocalProvider)?.fileFor(rel)
-        if (srcFile != null && dstFile != null) {
-            dstFile.parentFile?.mkdirs()
-            srcFile.copyTo(dstFile, overwrite = true)
-            if (mtime > 0) dstFile.setLastModified(mtime)
-            return
-        }
-        val tmp = File.createTempFile("osync", ".tmp", tempDir)
+    private fun copy(from: StorageProvider, to: StorageProvider, rel: String, expectedSize: Long, mtime: Long) {
+        val source = File.createTempFile("osync-source", ".tmp", tempDir)
+        val destination = File.createTempFile("osync-destination", ".tmp", tempDir)
+        var previous: File? = null
         try {
-            from.download(rel, tmp)
-            to.upload(tmp, rel, mtime)
+            from.download(rel, source)
+            if (source.length() != expectedSize) {
+                throw IOException("Downloaded size mismatch for '$rel': expected $expectedSize bytes, received ${source.length()}")
+            }
+            val expectedDigest = sha256(source)
+
+            val existing = to.stat(rel)
+            if (existing?.isDirectory == true) throw IOException("Cannot replace directory with file: '$rel'")
+            val previousDigest = if (existing != null) {
+                File.createTempFile("osync-previous", ".tmp", tempDir).also { backup ->
+                    previous = backup
+                    to.download(rel, backup)
+                    if (backup.length() != existing.size) {
+                        throw IOException("Could not safely preserve existing file '$rel' before replacement")
+                    }
+                }.let(::sha256)
+            } else {
+                null
+            }
+
+            try {
+                to.upload(source, rel, mtime)
+                to.download(rel, destination)
+                if (destination.length() != expectedSize || !expectedDigest.contentEquals(sha256(destination))) {
+                    throw IOException("SHA-256 integrity verification failed for '$rel'")
+                }
+            } catch (failure: Exception) {
+                val backup = previous
+                if (backup != null && previousDigest != null && existing != null) {
+                    try {
+                        to.upload(backup, rel, existing.modifiedTime)
+                        to.download(rel, destination)
+                        if (destination.length() != backup.length() ||
+                            !previousDigest.contentEquals(sha256(destination))
+                        ) {
+                            throw IOException("Could not verify restoration of previous file '$rel'")
+                        }
+                    } catch (restoreFailure: Exception) {
+                        failure.addSuppressed(restoreFailure)
+                        throw IOException(
+                            "Sync failed for '$rel'; restoring the previous destination also failed: " +
+                                (restoreFailure.message ?: restoreFailure.javaClass.simpleName),
+                            failure
+                        )
+                    }
+                }
+                throw failure
+            }
         } finally {
-            tmp.delete()
+            source.delete()
+            destination.delete()
+            previous?.delete()
         }
     }
 
+    private fun sha256(file: File): ByteArray = file.inputStream().buffered().use { input ->
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+        }
+        digest.digest()
+    }
+
+    /**
+     * One-way mirror semantics: the source is authoritative. A destination timestamp that is
+     * newer than the source must not suppress a copy; any meaningful timestamp difference means
+     * the destination may contain a different version. Compare only when both providers expose
+     * a timestamp, because 0 means "unknown" for some storage backends.
+     */
     private fun differs(src: RemoteFile, dst: RemoteFile): Boolean =
-        src.size != dst.size || src.modifiedTime > dst.modifiedTime + TOL
+        src.size != dst.size || timestampsDiffer(src.modifiedTime, dst.modifiedTime)
+
+    private fun sameMetadata(a: RemoteFile, b: RemoteFile): Boolean =
+        a.size == b.size && !timestampsDiffer(a.modifiedTime, b.modifiedTime)
+
+    private fun timestampsDiffer(a: Long, b: Long): Boolean =
+        a > 0L && b > 0L && abs(a - b) > TOL
 
     private fun sigEq(f: RemoteFile, size: Long, mtime: Long): Boolean =
-        f.size == size && abs(f.modifiedTime - mtime) <= TOL
+        f.size == size && !timestampsDiffer(f.modifiedTime, mtime)
 
     private fun depth(rel: String): Int = rel.count { it == '/' }
 
     companion object {
-        /** Filesystem/mtime granularity tolerance in milliseconds. */
+        /**
+         * Timestamp granularity tolerance in milliseconds. SMB/NAS filesystems may round
+         * modification times; 2 seconds avoids needless repeat uploads while still detecting
+         * meaningful differences. Same-size content changes with unchanged/unknown mtimes require
+         * optional content hashing and cannot be proven from metadata alone.
+         */
         private const val TOL = 2000L
         private const val MAX_COMPARE_BYTES = 1L shl 20
 

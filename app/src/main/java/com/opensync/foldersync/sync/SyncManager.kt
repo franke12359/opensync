@@ -12,6 +12,7 @@ import androidx.work.workDataOf
 import com.opensync.foldersync.data.AppDatabase
 import com.opensync.foldersync.data.FolderPair
 import com.opensync.foldersync.data.ScheduleMode
+import com.opensync.foldersync.data.SyncMode
 import com.opensync.foldersync.data.SyncDirection
 import com.opensync.foldersync.data.SyncLog
 import com.opensync.foldersync.provider.ProviderFactory
@@ -69,7 +70,9 @@ class SyncManager(
         val end = System.currentTimeMillis()
 
         if (result.success) {
-            if (pair.direction == SyncDirection.TWO_WAY) {
+            if (pair.syncMode == SyncMode.TWO_WAY ||
+                pair.syncMode == SyncMode.LEGACY && pair.direction == SyncDirection.TWO_WAY
+            ) {
                 db.syncStateDao().replaceForPair(pairId, result.newState)
             } else {
                 db.syncStateDao().deleteForPair(pairId)

@@ -15,6 +15,12 @@ enum class SyncDirection(val label: String) {
     TWO_WAY("Two-way")
 }
 
+enum class SyncMode(val label: String) {
+    BACKUP("Backup (phone → remote)"),
+    TWO_WAY("Synchronization (two-way)"),
+    LEGACY("Previous behavior")
+}
+
 enum class ConflictRule(val label: String) {
     NEWER_WINS("Newer file wins"),
     LOCAL_WINS("Local wins"),
@@ -40,6 +46,7 @@ data class FolderPair(
     val localFolder: String,
     val remoteAccountId: Long? = null,
     val remoteFolder: String = "",
+    val syncMode: SyncMode = SyncMode.TWO_WAY,
     val direction: SyncDirection = SyncDirection.TWO_WAY,
     val conflictRule: ConflictRule = ConflictRule.NEWER_WINS,
     val deleteOrphans: Boolean = false,

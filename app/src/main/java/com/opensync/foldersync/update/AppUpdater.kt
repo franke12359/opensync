@@ -12,9 +12,9 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * The app's one update state, shared by Settings → App updates and the check that runs each time
- * the app comes to the foreground. Lives outside any screen so a download keeps going when the
- * user leaves Settings.
+ * The app's one update state, shared by Settings → App updates and the automatic check that runs
+ * at most once per day while the app process is alive. Lives outside any screen so a download
+ * keeps going when the user leaves Settings.
  */
 object AppUpdater {
 
@@ -39,25 +39,22 @@ object AppUpdater {
 
     /** Releases the user said "Later" to; asked about again on the next launch. */
     private val dismissed = mutableSetOf<String>()
-    private var lastOpenCheck = 0L
+    private val openCheckThrottle = UpdateCheckThrottle(OPEN_CHECK_INTERVAL_MS)
 
     val currentVersion: String by lazy { UpdateChecker.currentVersion(Graph.appContext) }
 
     /**
-     * Called whenever the app comes to the foreground. Says nothing unless a newer release is out.
-     * Every launch checks; coming back from the background checks again only after a few minutes,
-     * so hopping between apps doesn't use up GitHub's rate limit.
+     * Called whenever the app comes to the foreground. Checks only when an update source is
+     * configured, and at most once per day in this process.
      */
     fun checkOnOpen() {
-        val now = SystemClock.elapsedRealtime()
-        if (lastOpenCheck != 0L && now - lastOpenCheck < OPEN_CHECK_INTERVAL_MS) return
         val s = _state.value
         if (s.checking || s.downloading) return
         val prefs = AppPrefs(Graph.appContext)
         val owner = prefs.updateOwner.trim()
         val repo = prefs.updateRepo.trim()
         if (owner.isBlank() || repo.isBlank()) return
-        lastOpenCheck = now
+        if (!openCheckThrottle.tryAcquire(SystemClock.elapsedRealtime())) return
         scope.launch {
             val release = runCatching { UpdateChecker.latestRelease(owner, repo) }.getOrNull() ?: return@launch
             if (release.apkUrl == null || !UpdateChecker.isNewer(release.tag, currentVersion)) return@launch
@@ -141,5 +138,5 @@ object AppUpdater {
         }
     }
 
-    private const val OPEN_CHECK_INTERVAL_MS = 10 * 60 * 1000L
+    private const val OPEN_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
 }

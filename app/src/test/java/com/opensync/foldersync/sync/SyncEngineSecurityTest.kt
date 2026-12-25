@@ -1,6 +1,7 @@
 package com.opensync.foldersync.sync
 
 import com.opensync.foldersync.data.FolderPair
+import com.opensync.foldersync.data.SyncMode
 import com.opensync.foldersync.data.SyncDirection
 import com.opensync.foldersync.provider.LocalProvider
 import com.opensync.foldersync.provider.RemoteFile
@@ -34,6 +35,36 @@ class SyncEngineSecurityTest {
 
         assertTrue("A failed recursive listing must fail the sync", result.isFailure)
         assertTrue("A failed scan must not delete destination files", destination.deletedFiles.isEmpty())
+    }
+
+    @Test
+    fun backupModeUploadsLocalFilesButNeverDeletesRemoteOrphans() {
+        val source = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile("new.txt", "new.txt", false, 3, 2_000)))
+        )
+        val destination = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile("remote-only.txt", "remote-only.txt", false, 5, 1_000)))
+        )
+
+        engine(source, destination, deleteOrphans = true, syncMode = SyncMode.BACKUP).run(emptyList(), null)
+
+        assertTrue("Backup must upload local files", destination.uploadedPaths.contains("new.txt"))
+        assertTrue("Backup must keep remote-only files", destination.deletedFiles.isEmpty())
+    }
+
+    @Test
+    fun twoWayModeTransfersChangesInBothDirections() {
+        val local = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile("phone.txt", "phone.txt", false, 3, 2_000)))
+        )
+        val remote = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile("nas.txt", "nas.txt", false, 3, 2_000)))
+        )
+
+        engine(local, remote, syncMode = SyncMode.TWO_WAY).run(emptyList(), null)
+
+        assertTrue("Two-way sync must upload local-only files", remote.uploadedPaths.contains("phone.txt"))
+        assertTrue("Two-way sync must download remote-only files", remote.downloadedPaths.contains("nas.txt"))
     }
 
     @Test
@@ -74,7 +105,8 @@ class SyncEngineSecurityTest {
     private fun engine(
         source: StorageProvider,
         destination: StorageProvider,
-        deleteOrphans: Boolean = false
+        deleteOrphans: Boolean = false,
+        syncMode: SyncMode = SyncMode.LEGACY
     ) = SyncEngine(
         source,
         destination,
@@ -82,6 +114,7 @@ class SyncEngineSecurityTest {
             id = 1,
             name = "security-test",
             localFolder = "source",
+            syncMode = syncMode,
             direction = SyncDirection.TO_REMOTE,
             deleteOrphans = deleteOrphans
         ),
@@ -94,6 +127,11 @@ class SyncEngineSecurityTest {
     ) : StorageProvider {
         val deletedFiles = mutableListOf<String>()
         val uploadedPaths = mutableListOf<String>()
+        val downloadedPaths = mutableListOf<String>()
+        private val contents = entries.values.flatten()
+            .filterNot { it.isDirectory }
+            .associate { it.relPath to ByteArray(it.size.toInt()) }
+            .toMutableMap()
 
         override fun connect() = Unit
 
@@ -107,7 +145,10 @@ class SyncEngineSecurityTest {
         override fun deleteFile(relPath: String) { deletedFiles += relPath }
         override fun deleteDir(relDir: String) = Unit
         override fun rename(fromRel: String, toRel: String) = Unit
-        override fun download(relPath: String, dest: File) = Unit
+        override fun download(relPath: String, dest: File) {
+            downloadedPaths += relPath
+            dest.writeBytes(contents[relPath] ?: throw IOException("Missing test file: $relPath"))
+        }
         override fun upload(
             src: File,
             relPath: String,
@@ -115,6 +156,7 @@ class SyncEngineSecurityTest {
             onProgress: com.opensync.foldersync.provider.UploadProgress?
         ) {
             uploadedPaths += relPath
+            contents[relPath] = src.readBytes()
         }
         override fun close() = Unit
     }

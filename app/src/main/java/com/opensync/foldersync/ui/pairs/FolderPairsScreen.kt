@@ -41,6 +41,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.opensync.foldersync.Graph
 import com.opensync.foldersync.data.FolderPair
 import com.opensync.foldersync.data.ScheduleMode
+import com.opensync.foldersync.data.SyncDirection
+import com.opensync.foldersync.data.SyncMode
 import com.opensync.foldersync.sync.ActiveSync
 import com.opensync.foldersync.sync.SyncProgressBus
 import com.opensync.foldersync.ui.components.StoragePermissionBanner
@@ -160,7 +162,7 @@ private fun FolderPairCard(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                "${directionArrow(pair)} ${remoteLabel(pair)}",
+                "${modeLabel(pair)}  ${directionArrow(pair)} ${remoteLabel(pair)}",
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -223,10 +225,20 @@ private fun ActiveSyncSection(active: ActiveSync, onCancel: () -> Unit) {
     }
 }
 
-private fun directionArrow(pair: FolderPair): String = when (pair.direction.name) {
-    "TO_REMOTE" -> "→"
-    "FROM_REMOTE" -> "←"
-    else -> "↔"
+private fun modeLabel(pair: FolderPair): String = when (pair.syncMode) {
+    SyncMode.BACKUP -> "Backup"
+    SyncMode.TWO_WAY -> "Two-way sync"
+    SyncMode.LEGACY -> "Previous: ${pair.direction.label}"
+}
+
+private fun directionArrow(pair: FolderPair): String = when (pair.syncMode) {
+    SyncMode.BACKUP -> "↑"
+    SyncMode.TWO_WAY -> "↔"
+    SyncMode.LEGACY -> when (pair.direction) {
+        SyncDirection.TO_REMOTE -> "→"
+        SyncDirection.FROM_REMOTE -> "←"
+        SyncDirection.TWO_WAY -> "↔"
+    }
 }
 
 private fun remoteLabel(pair: FolderPair): String {

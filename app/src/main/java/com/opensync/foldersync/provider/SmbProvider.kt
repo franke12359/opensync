@@ -1,10 +1,14 @@
 package com.opensync.foldersync.provider
 
 import com.hierynomus.msdtyp.AccessMask
+import com.hierynomus.msdtyp.FileTime
+import com.hierynomus.mserref.NtStatus
 import com.hierynomus.msfscc.FileAttributes
+import com.hierynomus.msfscc.fileinformation.FileBasicInformation
 import com.hierynomus.mssmb2.SMB2CreateDisposition
 import com.hierynomus.mssmb2.SMB2ShareAccess
 import com.hierynomus.mssmb2.SMBApiException
+import com.hierynomus.protocol.transport.TransportException
 import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.SmbConfig
 import com.hierynomus.smbj.auth.AuthenticationContext
@@ -15,10 +19,15 @@ import com.opensync.foldersync.util.PathUtil
 import com.rapid7.client.dcerpc.mssrvs.ServerService
 import com.rapid7.client.dcerpc.transport.SMBTransportFactories
 import org.bouncycastle.jce.provider.BouncyCastleProvider
+import java.io.EOFException
 import java.io.File
 import java.io.IOException
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.security.Security
+import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * SMB2 / SMB3 backend (Windows shares, NAS, domain servers) built on SMBJ.
@@ -48,6 +57,19 @@ class SmbProvider(
 
     private fun requireSession(): Session = session ?: throw IOException("SMB not connected")
 
+    private fun <T> withReconnect(retryTransportFailure: Boolean = true, action: () -> T): T {
+        if (connection?.isConnected != true || session == null) {
+            close()
+            connect()
+        }
+        return SmbConnectionRecovery.execute(
+            retryTransportFailure = retryTransportFailure,
+            resetConnection = { close() },
+            reconnect = { connect() },
+            action = action
+        )
+    }
+
     /** Split a provider-relative path into (share or null for server-root, backslash in-share path). */
     private fun resolve(rel: String): Pair<String?, String> {
         val combined = if (root.isEmpty()) rel else "$root/$rel"
@@ -61,6 +83,9 @@ class SmbProvider(
             ?: throw IOException("'$name' is not a disk share")
     }
 
+    private fun isOpenSyncTemp(name: String): Boolean =
+        name.startsWith(".opensync-") && name.endsWith(".tmp")
+
     private fun parentOf(rel: String): String {
         val r = rel.trim('/')
         val i = r.lastIndexOf('/')
@@ -68,6 +93,8 @@ class SmbProvider(
     }
 
     override fun connect() {
+        if (connection?.isConnected == true && session != null) return
+        close()
         ensureFullBouncyCastle()
         val config = SmbConfig.builder()
             .withTimeout(30, TimeUnit.SECONDS)
@@ -77,7 +104,15 @@ class SmbProvider(
         // Accept "server", "server.domain", or accidental UNC input like "\\server\share".
         val cleanHost = host.trim().trim('\\', '/').substringBefore('\\').substringBefore('/')
         val candidates = LinkedHashSet<String>().apply {
-            if (cleanHost.isNotEmpty()) add(cleanHost)
+            // AVM is migrating the local FRITZ!Box name from fritz.box to fritzbox.local.
+            // Keep the legacy name as a fallback for older routers / local DNS setups.
+            when (cleanHost.lowercase()) {
+                "fritz.box" -> {
+                    add("fritzbox.local")
+                    add("fritz.box")
+                }
+                else -> if (cleanHost.isNotEmpty()) add(cleanHost)
+            }
             // Windows resolves short names via the domain suffix; Android doesn't, so try the FQDN.
             if (!cleanHost.contains('.') && domain.isNotBlank()) add("$cleanHost.$domain")
         }
@@ -106,9 +141,16 @@ class SmbProvider(
         } else {
             AuthenticationContext(username, password.toCharArray(), domain)
         }
-        session = established.authenticate(auth)
-        client = c
-        connection = established
+        try {
+            val authenticatedSession = established.authenticate(auth)
+            client = c
+            connection = established
+            session = authenticatedSession
+        } catch (e: Exception) {
+            runCatching { established.close(true) }
+            runCatching { c.close() }
+            throw e
+        }
     }
 
     /** Disk share names available on the server (excludes IPC$ / printer shares). */
@@ -121,15 +163,18 @@ class SmbProvider(
             .filter { it.isNotEmpty() }
     }
 
-    override fun listDir(relDir: String): List<RemoteFile> {
+    override fun listDir(relDir: String): List<RemoteFile> = withReconnect {
         val (share, inPath) = resolve(relDir)
         if (share == null) {
-            return listShares().map { name ->
+            return@withReconnect listShares().map { name ->
                 RemoteFile(PathUtil.childRel(relDir, name), name, isDirectory = true, size = 0L, modifiedTime = 0L)
             }
         }
-        return diskShare(share).list(inPath)
+        diskShare(share).list(inPath)
             .filter { it.fileName != "." && it.fileName != ".." }
+            // Reserved staging namespace. A process killed during upload may leave a temporary
+            // file behind; never expose it as user data to the sync scanner.
+            .filterNot { isOpenSyncTemp(it.fileName) }
             .map { info ->
                 val isDir = (info.fileAttributes and FileAttributes.FILE_ATTRIBUTE_DIRECTORY.value) != 0L
                 RemoteFile(
@@ -142,11 +187,11 @@ class SmbProvider(
             }
     }
 
-    override fun stat(relPath: String): RemoteFile? {
+    override fun stat(relPath: String): RemoteFile? = withReconnect {
         val (share, inPath) = resolve(relPath)
-        if (share == null) return RemoteFile(relPath, "", isDirectory = true, size = 0L, modifiedTime = 0L)
-        if (inPath.isEmpty()) return RemoteFile(relPath, share, isDirectory = true, size = 0L, modifiedTime = 0L)
-        return try {
+        if (share == null) return@withReconnect RemoteFile(relPath, "", isDirectory = true, size = 0L, modifiedTime = 0L)
+        if (inPath.isEmpty()) return@withReconnect RemoteFile(relPath, share, isDirectory = true, size = 0L, modifiedTime = 0L)
+        try {
             val info = diskShare(share).getFileInformation(inPath)
             val std = info.standardInformation
             RemoteFile(
@@ -157,13 +202,22 @@ class SmbProvider(
                 modifiedTime = info.basicInformation.lastWriteTime.toEpoch(TimeUnit.MILLISECONDS)
             )
         } catch (e: SMBApiException) {
-            null
+            // A missing path is the only SMB failure that means "does not exist".
+            // Access denied, network errors, sharing violations, etc. must abort the scan;
+            // treating them as null could make SyncEngine overwrite or delete the wrong data.
+            if (e.status == NtStatus.STATUS_OBJECT_NAME_NOT_FOUND ||
+                e.status == NtStatus.STATUS_OBJECT_PATH_NOT_FOUND
+            ) {
+                null
+            } else {
+                throw e
+            }
         }
     }
 
-    override fun makeDir(relDir: String) {
+    override fun makeDir(relDir: String) = withReconnect {
         val (share, inPath) = resolve(relDir)
-        if (share == null || inPath.isEmpty()) return  // can't create shares
+        if (share == null || inPath.isEmpty()) return@withReconnect  // can't create shares
         val sh = diskShare(share)
         var acc = ""
         for (segment in inPath.split('\\').filter { it.isNotEmpty() }) {
@@ -172,19 +226,19 @@ class SmbProvider(
         }
     }
 
-    override fun deleteFile(relPath: String) {
+    override fun deleteFile(relPath: String) = withReconnect(retryTransportFailure = false) {
         val (share, inPath) = resolve(relPath)
         if (share == null) throw IOException("Cannot delete at the server root")
         diskShare(share).rm(inPath)
     }
 
-    override fun deleteDir(relDir: String) {
+    override fun deleteDir(relDir: String) = withReconnect(retryTransportFailure = false) {
         val (share, inPath) = resolve(relDir)
-        if (share == null || inPath.isEmpty()) return
+        if (share == null || inPath.isEmpty()) return@withReconnect
         diskShare(share).rmdir(inPath, false)
     }
 
-    override fun rename(fromRel: String, toRel: String) {
+    override fun rename(fromRel: String, toRel: String) = withReconnect(retryTransportFailure = false) {
         val (fromShare, inFrom) = resolve(fromRel)
         val (toShare, inTo) = resolve(toRel)
         if (fromShare == null || toShare == null) throw IOException("Cannot move items at the server root")
@@ -206,47 +260,116 @@ class SmbProvider(
     }
 
     override fun download(relPath: String, dest: File) {
-        val (share, inPath) = resolve(relPath)
-        if (share == null) throw IOException("Not a file: $relPath")
-        val f = diskShare(share).openFile(
-            inPath,
-            setOf(AccessMask.GENERIC_READ),
-            null,
-            SMB2ShareAccess.ALL,
-            SMB2CreateDisposition.FILE_OPEN,
-            null
-        )
-        try {
-            f.inputStream.use { input -> dest.outputStream().use { out -> input.copyTo(out) } }
-        } finally {
-            f.close()
+        withReconnect {
+            val (share, inPath) = resolve(relPath)
+            if (share == null) throw IOException("Not a file: $relPath")
+            val f = diskShare(share).openFile(
+                inPath,
+                setOf(AccessMask.GENERIC_READ),
+                null,
+                SMB2ShareAccess.ALL,
+                SMB2CreateDisposition.FILE_OPEN,
+                null
+            )
+            try {
+                f.inputStream.use { input -> dest.outputStream().use { out -> input.copyTo(out) } }
+            } finally {
+                f.close()
+            }
         }
     }
 
-    override fun upload(src: File, relPath: String, mtime: Long, onProgress: UploadProgress?) {
-        val (share, inPath) = resolve(relPath)
-        if (share == null) throw IOException("Cannot write at the server root")
+    override fun upload(src: File, relPath: String, mtime: Long, onProgress: UploadProgress?) =
+        withReconnect { uploadOnce(src, relPath, mtime, onProgress) }
+
+    private fun uploadOnce(src: File, relPath: String, mtime: Long, onProgress: UploadProgress?) {
+        val (shareName, targetPath) = resolve(relPath)
+        if (shareName == null || targetPath.isEmpty()) throw IOException("Cannot write at the server root")
         makeDir(parentOf(relPath))
-        val f = diskShare(share).openFile(
-            inPath,
-            setOf(AccessMask.GENERIC_WRITE),
-            null,
-            SMB2ShareAccess.ALL,
-            SMB2CreateDisposition.FILE_OVERWRITE_IF,
-            null
-        )
+
+        val share = diskShare(shareName)
+        // Stage in the same directory/share so the final rename stays on one filesystem
+        // and is atomic from the point of view of other SMB clients.
+        val parent = targetPath.substringBeforeLast('\\', "")
+        val tempName = ".opensync-${UUID.randomUUID()}.tmp"
+        val tempPath = if (parent.isEmpty()) tempName else "$parent\\$tempName"
+        val expectedSize = src.length()
+        var published = false
+
         try {
-            f.outputStream.use { out -> src.inputStream().reportingProgress(onProgress).use { input -> input.copyTo(out) } }
+            val file = share.openFile(
+                tempPath,
+                setOf(AccessMask.GENERIC_WRITE),
+                setOf(FileAttributes.FILE_ATTRIBUTE_NORMAL),
+                SMB2ShareAccess.ALL,
+                SMB2CreateDisposition.FILE_CREATE,
+                null
+            )
+            try {
+                val written = src.inputStream().reportingProgress(onProgress).use { input ->
+                    file.outputStream.use { output -> input.copyTo(output) }
+                }
+                if (written != expectedSize) {
+                    throw IOException("SMB upload size mismatch for '$relPath': expected $expectedSize bytes, wrote $written")
+                }
+            } finally {
+                file.close()
+            }
+
+            // Confirm the server has the complete staged file before making it visible
+            // under the final name. This catches short writes and server-side truncation.
+            val staged = share.getFileInformation(tempPath).standardInformation
+            if (staged.endOfFile != expectedSize) {
+                throw IOException("SMB server stored ${staged.endOfFile} of $expectedSize bytes for '$relPath'")
+            }
+
+            // Preserve source mtime when the server supports setting basic file information.
+            if (mtime > 0L) {
+                share.setFileInformation(
+                    tempPath,
+                    FileBasicInformation(
+                        FileBasicInformation.DONT_SET,
+                        FileBasicInformation.DONT_SET,
+                        FileTime.ofEpochMillis(mtime),
+                        FileBasicInformation.DONT_SET,
+                        FileAttributes.FILE_ATTRIBUTE_NORMAL.value
+                    )
+                )
+            }
+
+            val stagedHandle = share.open(
+                tempPath,
+                setOf(AccessMask.MAXIMUM_ALLOWED),
+                null,
+                SMB2ShareAccess.ALL,
+                SMB2CreateDisposition.FILE_OPEN,
+                null
+            )
+            try {
+                // replaceIfExist=true publishes the complete file in one rename operation.
+                stagedHandle.rename(targetPath, true)
+                published = true
+            } finally {
+                stagedHandle.close()
+            }
         } finally {
-            f.close()
+            if (!published) {
+                // Best-effort cleanup; preserve the original upload/rename exception.
+                runCatching { share.rm(tempPath) }
+            }
         }
     }
 
     override fun close() {
-        shareCache.values.forEach { runCatching { it.close() } }
+        val activeConnection = connection
+        if (activeConnection?.isConnected == true) {
+            shareCache.values.forEach { runCatching { it.close() } }
+            runCatching { session?.close() }
+            runCatching { activeConnection.close() }
+        } else {
+            runCatching { activeConnection?.close(true) }
+        }
         shareCache.clear()
-        runCatching { session?.close() }
-        runCatching { connection?.close() }
         runCatching { client?.close() }
         session = null; connection = null; client = null
     }
@@ -270,5 +393,43 @@ class SmbProvider(
                 cryptoReady = true
             }
         }
+    }
+}
+
+internal object SmbConnectionRecovery {
+    fun <T> execute(
+        retryTransportFailure: Boolean,
+        resetConnection: () -> Unit,
+        reconnect: () -> Unit,
+        action: () -> T
+    ): T {
+        try {
+            return action()
+        } catch (e: Exception) {
+            if (!e.isTransportInterruption()) throw e
+            resetConnection()
+            if (!retryTransportFailure) throw e
+            reconnect()
+            try {
+                return action()
+            } catch (retryError: Exception) {
+                if (retryError.isTransportInterruption()) resetConnection()
+                throw retryError
+            }
+        }
+    }
+
+    private fun Throwable.isTransportInterruption(): Boolean {
+        var cause: Throwable? = this
+        while (cause != null) {
+            if (cause is TransportException || cause is SocketException || cause is SocketTimeoutException ||
+                cause is EOFException || cause is TimeoutException
+            ) {
+                return true
+            }
+            if (cause is SMBApiException) return false
+            cause = cause.cause
+        }
+        return false
     }
 }

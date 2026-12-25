@@ -10,6 +10,9 @@ class Converters {
     @TypeConverter fun toSyncDirection(v: String): SyncDirection = SyncDirection.valueOf(v)
     @TypeConverter fun fromSyncDirection(v: SyncDirection): String = v.name
 
+    @TypeConverter fun toSyncMode(v: String): SyncMode = SyncMode.valueOf(v)
+    @TypeConverter fun fromSyncMode(v: SyncMode): String = v.name
+
     @TypeConverter fun toConflictRule(v: String): ConflictRule = ConflictRule.valueOf(v)
     @TypeConverter fun fromConflictRule(v: ConflictRule): String = v.name
 

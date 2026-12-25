@@ -5,6 +5,7 @@ import com.opensync.foldersync.data.AccountType
 import com.opensync.foldersync.data.ConflictRule
 import com.opensync.foldersync.data.FolderPair
 import com.opensync.foldersync.data.ScheduleMode
+import com.opensync.foldersync.data.SyncMode
 import com.opensync.foldersync.data.SyncDirection
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -128,6 +129,7 @@ object SettingsBackupCodec {
         .put("localFolder", p.localFolder)
         .put("remoteAccountId", p.remoteAccountId ?: JSONObject.NULL)
         .put("remoteFolder", p.remoteFolder)
+        .put("syncMode", p.syncMode.name)
         .put("direction", p.direction.name)
         .put("conflictRule", p.conflictRule.name)
         .put("deleteOrphans", p.deleteOrphans)
@@ -151,6 +153,7 @@ object SettingsBackupCodec {
             localFolder = o.getString("localFolder"),
             remoteAccountId = if (o.isNull("remoteAccountId")) null else o.getLong("remoteAccountId"),
             remoteFolder = o.optString("remoteFolder", d.remoteFolder),
+            syncMode = if (o.has("syncMode")) enumOr(o.optString("syncMode"), d.syncMode) else SyncMode.LEGACY,
             direction = enumOr(o.optString("direction"), d.direction),
             conflictRule = enumOr(o.optString("conflictRule"), d.conflictRule),
             deleteOrphans = o.optBoolean("deleteOrphans", d.deleteOrphans),

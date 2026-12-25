@@ -11,9 +11,10 @@ Dokumente. Die App verbindet lokalen Speicher mit Netzwerk- und Cloud-Speichern.
 - **Galerie:** Geräte- und Ordneralben, Vollbildanzeige, Foto- und Videoeditor sowie
   Frame-Aufnahmen. Remote-Medien können abhängig vom Speicheranbieter bearbeitet und zurückgeladen
   werden.
-- **Synchronisierung:** lokale Ordner mit einem anderen lokalen Ordner oder einem Konto in eine
-  Richtung oder bidirektional synchronisieren; Konfliktregeln, Filter, Löschoptionen und
-  WorkManager-Zeitpläne konfigurieren.
+- **Synchronisierung:** lokale Ordner mit einem anderen lokalen Ordner oder einem Konto im
+  Backup-Modus (nur zum Remote-Ziel, ohne dort Dateien wegen lokaler Löschungen zu entfernen) oder
+  bidirektional abgleichen; Konfliktregeln, Löschoptionen, Filter und WorkManager-Zeitpläne
+  konfigurieren.
 - **Notizen:** Markdown-Notizen lokal oder auf unterstützten Konten verwalten; Notizen exportieren
   und Notiz-Widgets verwenden.
 - **Tresor:** Dateien in einem passwortgeschützten, verschlüsselten privaten Tresor speichern.
