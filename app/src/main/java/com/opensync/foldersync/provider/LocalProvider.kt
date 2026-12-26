@@ -4,17 +4,9 @@ import com.opensync.foldersync.util.PathUtil
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
-import java.util.Locale
 
 /** Storage on the device's own filesystem (used for local↔local sync and both sides' staging). */
 class LocalProvider(rootPath: String) : StorageProvider {
-
-    data class PortableFileNameResult(
-        val renamedCount: Int,
-        val skippedPaths: Set<String>,
-        val renamedPaths: Map<String, String> = emptyMap(),
-        val shortenedPaths: Map<String, String> = emptyMap()
-    )
 
     private val root = File(PathUtil.normalize(rootPath))
 
@@ -36,67 +28,6 @@ class LocalProvider(rootPath: String) : StorageProvider {
         return file
     }
 
-    /** Renames selected files to portable, length-limited names and leaves collisions untouched. */
-    fun makeFileNamesPortable(relPaths: Collection<String>): PortableFileNameResult {
-        val renames = LinkedHashMap<String, String>()
-        val shortenedPaths = LinkedHashMap<String, String>()
-        for (relPath in relPaths) {
-            val oldName = PathUtil.name(relPath)
-            val portableName = PathUtil.portableFileName(oldName)
-            val newName = PathUtil.shortenFileName(portableName)
-            if (newName == oldName) continue
-
-            val source = fileFor(relPath)
-            if (!source.isFile || Files.isSymbolicLink(source.toPath())) {
-                throw IOException("Cannot safely rename local file: ${source.absolutePath}")
-            }
-            val parentRel = relPath.substringBeforeLast('/', "")
-            val newPath = PathUtil.childRel(parentRel, newName)
-            renames[relPath] = newPath
-            if (newName != portableName) shortenedPaths[relPath] = newPath
-        }
-        if (renames.isEmpty()) return PortableFileNameResult(0, emptySet())
-
-        val renameNames = renames.mapValues { PathUtil.name(it.value) }
-        val parentDirs = renames.keys.map { it.substringBeforeLast('/', "") }.toSet()
-        val skippedPaths = LinkedHashSet<String>()
-        for (parentRel in parentDirs) {
-            val parent = fileFor(parentRel)
-            val children = parent.listFiles() ?: throw IOException("Cannot list directory: ${parent.absolutePath}")
-            val finalNames = HashMap<String, MutableList<Pair<String, String>>>()
-            for (child in children) {
-                val childRel = PathUtil.childRel(parentRel, child.name)
-                val finalName = renameNames[childRel] ?: child.name
-                finalNames.getOrPut(finalName.lowercase(Locale.ROOT)) { mutableListOf() }
-                    .add(childRel to finalName)
-            }
-            for (collisions in finalNames.values.filter { it.size > 1 }) {
-                for ((relPath, finalName) in collisions) {
-                    skippedPaths += relPath
-                    skippedPaths += PathUtil.childRel(parentRel, finalName)
-                }
-            }
-        }
-
-        val safeRenames = renames.filter { (fromRel, toRel) ->
-            fromRel !in skippedPaths && toRel !in skippedPaths
-        }
-        for ((fromRel, toRel) in safeRenames) {
-            val source = fileFor(fromRel)
-            val target = fileFor(toRel)
-            try {
-                Files.move(source.toPath(), target.toPath())
-            } catch (e: IOException) {
-                throw IOException("Cannot rename local file to a portable name: ${source.absolutePath}", e)
-            }
-        }
-        return PortableFileNameResult(
-            safeRenames.size,
-            skippedPaths,
-            safeRenames,
-            shortenedPaths.filterKeys { it in safeRenames }
-        )
-    }
 
     /** Validates that the configured storage provider can be reached and used. */
     override fun connect() {
@@ -164,16 +95,7 @@ class LocalProvider(rootPath: String) : StorageProvider {
         val from = fileFor(fromRel)
         val to = fileFor(toRel)
         to.parentFile?.mkdirs()
-        if (!from.renameTo(to)) {
-            // Cross-mount rename can fail; fall back to copy + delete.
-            if (from.isDirectory) {
-                from.copyRecursively(to, overwrite = true)
-                from.deleteRecursively()
-            } else {
-                from.copyTo(to, overwrite = true)
-                from.delete()
-            }
-        }
+        Files.move(from.toPath(), to.toPath())
     }
 
     /** Downloads the requested remote file to a local destination. */

@@ -13,7 +13,7 @@ import java.io.File
 class SyncEngineSmbMetadataTest {
 
     @Test
-    fun mirrorReplacesDestinationWhenItsTimestampIsNewerThanSource() {
+    fun newerWinsRetainsDestinationWhenItsTimestampIsNewerThanSource() {
         val source = MemoryProvider(
             file = RemoteFile("photo.jpg", "photo.jpg", false, 4, 10_000),
             contents = "same".toByteArray()
@@ -25,7 +25,7 @@ class SyncEngineSmbMetadataTest {
 
         runEngine(source, destination)
 
-        assertEquals(listOf("photo.jpg"), destination.uploadedPaths)
+        assertEquals(emptyList<String>(), destination.uploadedPaths)
     }
 
     @Test

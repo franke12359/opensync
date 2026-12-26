@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [Account::class, FolderPair::class, SyncLog::class, SyncStateEntry::class],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -69,10 +69,18 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Keeps existing pairs on the previous behavior of versioning replaced destination files. */
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            /** Adds the destination versioning preference with a backwards-compatible default. */
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE folder_pairs ADD COLUMN versionExistingFiles INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
         /** Builds the requested value from the supplied inputs. */
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "opensync.db")
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .fallbackToDestructiveMigration()
                 .build()
     }

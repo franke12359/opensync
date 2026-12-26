@@ -3,6 +3,7 @@ package com.opensync.foldersync.util
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.text.Normalizer
+import java.util.Locale
 
 /**
  * Helpers for manipulating '/'-separated paths used throughout the sync engine.
@@ -46,41 +47,115 @@ object PathUtil {
         return if (i < 0) r else r.substring(i + 1)
     }
 
-    /** Convert common German and Danish filename characters to portable ASCII equivalents. */
-    fun portableFileName(name: String): String = Normalizer.normalize(name, Normalizer.Form.NFC)
-        .replace("Ä", "Ae")
-        .replace("Ö", "Oe")
-        .replace("Ü", "Ue")
-        .replace("Æ", "Ae")
-        .replace("Ø", "Oe")
-        .replace("Å", "Aa")
-        .replace("ä", "ae")
-        .replace("ö", "oe")
-        .replace("ü", "ue")
-        .replace("æ", "ae")
-        .replace("ø", "oe")
-        .replace("å", "aa")
-        .replace("ẞ", "SS")
-        .replace("ß", "ss")
-        .replace(' ', '_')
+    /** Convert a source filename into a portable destination name without changing the source. */
+    fun portableFileName(name: String): String {
+        val normalized = Normalizer.normalize(name, Normalizer.Form.NFC)
+        val sanitized = sanitizeFileName(normalized)
+        return fitPortableFileName(name, sanitized)
+    }
 
-    /** Shortens a filename to the common 255-byte component limit without splitting Unicode characters. */
-    fun shortenFileName(name: String): String {
-        if (name.toByteArray(StandardCharsets.UTF_8).size <= MAX_FILE_NAME_BYTES) return name
+    /** Shortens a filename when needed while retaining a hash of the original source name. */
+    fun shortenFileName(name: String): String = fitPortableFileName(name, name)
 
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(name.toByteArray(StandardCharsets.UTF_8))
-            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-        val marker = "~${digest.take(16)}"
-        val extensionStart = name.lastIndexOf('.').takeIf { it > 0 && it < name.lastIndex }
-        val extension = extensionStart?.let { name.substring(it) }.orEmpty()
-        val markerBytes = marker.toByteArray(StandardCharsets.UTF_8).size
-        val extensionBudget = (MAX_FILE_NAME_BYTES - markerBytes - 1).coerceAtLeast(0)
-        val safeExtension = takeUtf8Prefix(extension, extensionBudget)
-        val prefixBudget = (MAX_FILE_NAME_BYTES - markerBytes - safeExtension.toByteArray(StandardCharsets.UTF_8).size)
-            .coerceAtLeast(0)
-        val base = extensionStart?.let { name.substring(0, it) } ?: name
+    /** Adds a timestamp suffix before the extension and keeps the component within 255 UTF-8 bytes. */
+    fun versionedFileName(name: String, timestamp: String): String {
+        val (base, extension) = splitExtension(name)
+        val suffix = " ($timestamp)"
+        val suffixBytes = suffix.toByteArray(StandardCharsets.UTF_8).size
+        val safeExtension = takeUtf8Prefix(extension, (MAX_FILE_NAME_BYTES - suffixBytes).coerceAtLeast(0))
+        val baseBudget = (MAX_FILE_NAME_BYTES - suffixBytes - utf8Size(safeExtension)).coerceAtLeast(0)
+        return takeUtf8Prefix(base, baseBudget) + suffix + safeExtension
+    }
+
+    private fun sanitizeFileName(name: String): String {
+        val result = StringBuilder()
+        var index = 0
+        while (index < name.length) {
+            val codePoint = name.codePointAt(index)
+            index += Character.charCount(codePoint)
+            when (codePoint) {
+                '*'.code -> result.append('_')
+                '?'.code -> result.append('_')
+                '"'.code -> result.append('\'')
+                '<'.code -> result.append('(')
+                '>'.code -> result.append(')')
+                '|'.code -> result.append('_')
+                ':'.code -> result.append('-')
+                else -> when {
+                    isWhitespace(codePoint) -> result.append('_')
+                    Character.getType(codePoint) == Character.CONTROL.toInt() -> Unit
+                    else -> result.appendCodePoint(codePoint)
+                }
+            }
+        }
+
+        var sanitized = result.toString()
+            .replace("Ä", "Ae")
+            .replace("Ö", "Oe")
+            .replace("Ü", "Ue")
+            .replace("Æ", "Ae")
+            .replace("Ø", "Oe")
+            .replace("Å", "Aa")
+            .replace("ä", "ae")
+            .replace("ö", "oe")
+            .replace("ü", "ue")
+            .replace("æ", "ae")
+            .replace("ø", "oe")
+            .replace("å", "aa")
+            .replace("ẞ", "SS")
+            .replace("ß", "ss")
+
+        while (sanitized.endsWith('.')) sanitized = sanitized.dropLast(1) + "_"
+        val deviceName = sanitized.substringBefore('.').uppercase(Locale.ROOT)
+        if (deviceName in RESERVED_DEVICE_NAMES) sanitized = "_$sanitized"
+        return sanitized
+    }
+
+    private fun isWhitespace(codePoint: Int): Boolean =
+        Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint) || codePoint == 0x0085
+
+    private fun fitPortableFileName(sourceName: String, destinationName: String): String {
+        val sourceIsLong = sourceName.codePointCount(0, sourceName.length) > MAX_SOURCE_NAME_CHARACTERS
+        val needsHash = sourceName != destinationName || sourceIsLong ||
+            utf8Size(destinationName) > MAX_PORTABLE_FILE_NAME_BYTES
+        if (!needsHash) return destinationName
+
+        val nameToHash = if (sourceIsLong) {
+            takeFilenameCodePointPrefix(destinationName, MAX_SOURCE_NAME_CHARACTERS)
+        } else {
+            destinationName
+        }
+        val (base, extension) = splitExtension(nameToHash)
+        val marker = "~${sourceNameHash(sourceName)}"
+        val safeExtension = takeUtf8Prefix(
+            extension,
+            (MAX_PORTABLE_FILE_NAME_BYTES - utf8Size(marker) - 1).coerceAtLeast(0)
+        )
+        val prefixBudget = (MAX_PORTABLE_FILE_NAME_BYTES - utf8Size(marker) - utf8Size(safeExtension)).coerceAtLeast(0)
         return takeUtf8Prefix(base, prefixBudget) + marker + safeExtension
+    }
+
+    private fun sourceNameHash(name: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(name.toByteArray(StandardCharsets.UTF_8))
+        .take(HASH_BYTES)
+        .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    private fun splitExtension(name: String): Pair<String, String> {
+        val extensionStart = name.lastIndexOf('.').takeIf { it > 0 && it < name.lastIndex }
+        return if (extensionStart == null) name to "" else name.substring(0, extensionStart) to name.substring(extensionStart)
+    }
+
+    private fun takeFilenameCodePointPrefix(name: String, maxCodePoints: Int): String {
+        val (base, extension) = splitExtension(name)
+        val extensionLength = extension.codePointCount(0, extension.length)
+        val safeMax = maxCodePoints.coerceAtLeast(1)
+        if (extensionLength >= safeMax) return takeCodePointPrefix(name, safeMax)
+        return takeCodePointPrefix(base, safeMax - extensionLength) + extension
+    }
+
+    private fun takeCodePointPrefix(value: String, maxCodePoints: Int): String {
+        val end = value.offsetByCodePoints(0, maxCodePoints.coerceIn(0, value.codePointCount(0, value.length)))
+        return value.substring(0, end)
     }
 
     /** Returns the longest prefix that fits the UTF-8 byte limit without splitting a code point. */
@@ -97,7 +172,19 @@ object PathUtil {
         return value.substring(0, index)
     }
 
+    private fun utf8Size(value: String): Int = value.toByteArray(StandardCharsets.UTF_8).size
+
+    private const val MAX_SOURCE_NAME_CHARACTERS = 217
+    private const val MAX_PORTABLE_FILE_NAME_BYTES = 231
     private const val MAX_FILE_NAME_BYTES = 255
+    private const val HASH_BYTES = 8
+    private val RESERVED_DEVICE_NAMES = buildSet {
+        addAll(listOf("CON", "AUX", "PRN", "NUL"))
+        (1..9).forEach { number ->
+            add("COM$number")
+            add("PRN$number")
+        }
+    }
 
     /** Every ancestor directory of [rel], shallowest first (excluding [rel] itself). */
     fun ancestors(rel: String): List<String> {

@@ -284,6 +284,18 @@ fun FolderPairEditScreen(
                 optionLabel = { conflictRuleLabel(it) },
                 onSelected = { c -> vm.update { it.copy(conflictRule = c) } }
             )
+            if (pair.syncMode == SyncMode.BACKUP ||
+                pair.syncMode == SyncMode.LEGACY && pair.direction == SyncDirection.TO_REMOTE
+            ) {
+                SwitchRow(stringResource(R.string.version_existing_files), pair.versionExistingFiles) { enabled ->
+                    vm.update { it.copy(versionExistingFiles = enabled) }
+                }
+                Text(
+                    stringResource(R.string.version_existing_files_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             SwitchRow(stringResource(R.string.include_subfolders), pair.includeSubfolders) { b ->
                 vm.update { it.copy(includeSubfolders = b) }

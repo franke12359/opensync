@@ -1,5 +1,6 @@
 package com.opensync.foldersync.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Entity
@@ -49,6 +50,7 @@ data class FolderPair(
     val syncMode: SyncMode = SyncMode.TWO_WAY,
     val direction: SyncDirection = SyncDirection.TWO_WAY,
     val conflictRule: ConflictRule = ConflictRule.NEWER_WINS,
+    @ColumnInfo(defaultValue = "1") val versionExistingFiles: Boolean = true,
     val deleteOrphans: Boolean = false,
     val includeSubfolders: Boolean = true,
     val includeFilter: String = "",

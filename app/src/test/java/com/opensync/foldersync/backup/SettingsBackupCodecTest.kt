@@ -75,6 +75,7 @@ class SettingsBackupCodecTest {
             id = 3, name = "Photos", localFolder = "/storage/emulated/0/DCIM", remoteAccountId = 7,
             remoteFolder = "sync/photos", syncMode = SyncMode.BACKUP, direction = SyncDirection.TO_REMOTE,
             conflictRule = ConflictRule.LOCAL_WINS, deleteOrphans = true, includeSubfolders = false,
+            versionExistingFiles = false,
             includeFilter = "*.jpg", excludeFilter = ".trash", scheduleMode = ScheduleMode.DAILY,
             scheduleMinutes = 30, dailyHour = 4, dailyMinute = 15, daysOfWeek = 0b0111110,
             requireWifi = false, requireCharging = true, enabled = false,
@@ -90,12 +91,16 @@ class SettingsBackupCodecTest {
             name = "Old download pair", localFolder = "/local", direction = SyncDirection.FROM_REMOTE,
             syncMode = SyncMode.LEGACY
         )
-        val oldJson = SettingsBackupCodec.pairToJson(pair).apply { remove("syncMode") }
+        val oldJson = SettingsBackupCodec.pairToJson(pair).apply {
+            remove("syncMode")
+            remove("versionExistingFiles")
+        }
 
         val restored = SettingsBackupCodec.pairFromJson(oldJson)
 
         assertEquals(SyncMode.LEGACY, restored.syncMode)
         assertEquals(SyncDirection.FROM_REMOTE, restored.direction)
+        assertEquals(true, restored.versionExistingFiles)
     }
 
     @Test

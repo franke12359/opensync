@@ -134,6 +134,7 @@ object SettingsBackupCodec {
         .put("syncMode", p.syncMode.name)
         .put("direction", p.direction.name)
         .put("conflictRule", p.conflictRule.name)
+        .put("versionExistingFiles", p.versionExistingFiles)
         .put("deleteOrphans", p.deleteOrphans)
         .put("includeSubfolders", p.includeSubfolders)
         .put("includeFilter", p.includeFilter)
@@ -158,6 +159,7 @@ object SettingsBackupCodec {
             syncMode = if (o.has("syncMode")) enumOr(o.optString("syncMode"), d.syncMode) else SyncMode.LEGACY,
             direction = enumOr(o.optString("direction"), d.direction),
             conflictRule = enumOr(o.optString("conflictRule"), d.conflictRule),
+            versionExistingFiles = if (o.has("versionExistingFiles")) o.optBoolean("versionExistingFiles") else d.versionExistingFiles,
             deleteOrphans = o.optBoolean("deleteOrphans", d.deleteOrphans),
             includeSubfolders = o.optBoolean("includeSubfolders", d.includeSubfolders),
             includeFilter = o.optString("includeFilter", d.includeFilter),

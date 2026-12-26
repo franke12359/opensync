@@ -16,7 +16,12 @@ Dokumente. Die App verbindet lokalen Speicher mit Netzwerk- und Cloud-Speichern.
   bidirektional abgleichen; Konfliktregeln, Löschoptionen, Filter und WorkManager-Zeitpläne
   konfigurieren. Backup-Läufe erhalten ein detailliertes, fortsetzbares Protokoll; optional wird
   der Abschlussbericht über ein konfiguriertes SMTP-Konto versendet, höchstens einmal pro lokalem
-  Kalendertag.
+  Kalendertag. Bei ausgehenden Einweg-Synchronisierungen werden Dateinamen nur im Zielpfad
+  portabilisiert; geänderte Zielnamen erhalten einen Hash des Quellnamens und Namen über 217
+  Zeichen werden gekürzt. Das Versionieren ersetzter Zieldateien lässt sich pro Ordnerpaar
+  abschalten, um sie stattdessen gemäß Konfliktregel zu überschreiben. Quellen bleiben unverändert.
+  Ersetzungen, Versionierung und Grenzen sind in
+  [ARCHITECTURE.md](ARCHITECTURE.md#namensbehandlung-zielkonflikte-und-grenzen) beschrieben.
 - **Notizen:** Markdown-Notizen lokal oder auf unterstützten Konten verwalten; Notizen exportieren
   und Notiz-Widgets verwenden.
 - **Tresor:** Dateien in einem passwortgeschützten, verschlüsselten privaten Tresor speichern.

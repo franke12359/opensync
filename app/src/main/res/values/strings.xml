@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">OpenSync</string>
     <string name="sync_channel_name">Synchronization</string>
     <string name="sync_channel_desc">Shows progress while folders are being synced.</string>
@@ -107,7 +107,7 @@
     <string name="status_download_explanation">The file is being copied from the remote folder to the phone local folder.</string>
     <string name="status_delete_orphans">Delete orphans: On / Off</string>
     <string name="status_delete_orphans_explanation">Shows whether missing files are deleted at the destination. In Backup mode, deletion is always off so files removed from the phone remain on the remote target.</string>
-    <string name="status_current_file_percent">xx% current file</string>
+    <string name="status_current_file_percent" tools:ignore="StringFormatInvalid">xx% current file</string>
     <string name="status_current_file_explanation">Approximate progress for the file shown above. It covers transfer and integrity verification; it is separate from the overall progress bar.</string>
     <string name="status_file_count">Total • synchronized • remaining</string>
     <string name="status_file_count_explanation">The ordered counters show the total files in this run, how many are already synchronized, and how many remain. The current file percentage is shown separately.</string>
@@ -208,6 +208,8 @@
     <string name="two_way_mode_description">Changes are reconciled on both sides; deletion behavior follows the setting below.</string>
     <string name="legacy_mode_description">This pair keeps its previous direction until you select a new mode.</string>
     <string name="conflict_resolution">Conflict resolution</string>
+    <string name="version_existing_files">Version replaced destination files</string>
+    <string name="version_existing_files_description">When off, an existing destination file is overwritten when the conflict rule allows the transfer.</string>
     <string name="include_subfolders">Include subfolders</string>
     <string name="propagate_deletions_both">Propagate deletions in both directions</string>
     <string name="propagate_deletions_orphans">Propagate deletions (delete orphans)</string>
