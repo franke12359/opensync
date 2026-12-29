@@ -11,16 +11,17 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.opensync.foldersync.ui.common.verticalScrollbar
+import com.opensync.foldersync.ui.common.DialogCloseButton
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -51,13 +53,14 @@ import com.opensync.foldersync.Graph
 import com.opensync.foldersync.R
 import com.opensync.foldersync.data.FolderPair
 import com.opensync.foldersync.data.Account
-import com.opensync.foldersync.data.ScheduleMode
 import com.opensync.foldersync.data.SyncDirection
 import com.opensync.foldersync.data.SyncMode
 import com.opensync.foldersync.sync.ActiveSync
 import com.opensync.foldersync.sync.SyncProgressBus
+import com.opensync.foldersync.sync.formatTransferredSize
 import com.opensync.foldersync.ui.PermissionUtil
 import com.opensync.foldersync.ui.components.StoragePermissionBanner
+import com.opensync.foldersync.ui.folderPairScheduleLabel
 import com.opensync.foldersync.ui.formatTimestamp
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
@@ -170,7 +173,18 @@ fun FolderPairsScreen(
     if (showExplanations.value) {
         AlertDialog(
             onDismissRequest = { showExplanations.value = false },
-            title = { Text(stringResource(R.string.status_explanations)) },
+            title = {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        stringResource(R.string.status_explanations),
+                        modifier = Modifier.weight(1f)
+                    )
+                    DialogCloseButton(onClick = { showExplanations.value = false })
+                }
+            },
             text = {
                 Column(
                     Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
@@ -189,13 +203,7 @@ fun FolderPairsScreen(
                     StatusExplanation(R.string.status_folder_pair_name, R.string.status_folder_pair_name_explanation)
                 }
             },
-            confirmButton = {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    OutlinedButton(onClick = { showExplanations.value = false }) {
-                        Text(stringResource(R.string.close))
-                    }
-                }
-            }
+            confirmButton = {}
         )
     }
 }
@@ -223,26 +231,33 @@ private fun FolderPairCard(
     onCancel: () -> Unit,
     onToggle: (Boolean) -> Unit
 ) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    pair.name.ifBlank { stringResource(R.string.unnamed) },
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                OutlinedButton(onClick = onClick, modifier = Modifier.weight(1f)) {
+                    Text(
+                        pair.name.ifBlank { stringResource(R.string.unnamed) },
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Switch(checked = pair.enabled, onCheckedChange = onToggle)
             }
             Text(
-                pair.localFolder,
+                pair.configuredLocalFolders.joinToString(", "),
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                listOfNotNull(modeLabel(pair), "${directionArrow(pair)} ${remoteLabel(pair)}")
+                listOfNotNull(
+                    modeLabel(pair),
+                    "${directionArrow(pair)} ${remoteLabel(pair, accounts)}",
+                    pair.lastSyncTime.takeIf { it > 0 }?.let {
+                        stringResource(R.string.sync_checked_files, pair.lastCheckedFiles)
+                    }
+                )
                     .joinToString("  "),
                 style = MaterialTheme.typography.bodySmall
             )
@@ -252,7 +267,7 @@ private fun FolderPairCard(
                 style = MaterialTheme.typography.bodySmall
             )
             Text(
-                "⏱  ${scheduleLabel(pair)}",
+                "⏱  ${folderPairScheduleLabel(pair)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -276,7 +291,7 @@ private fun FolderPairCard(
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedButton(onClick = onSync, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = stringResource(R.string.sync_now))
+                        Text(stringResource(R.string.start_immediately))
                     }
                 }
             }
@@ -309,12 +324,13 @@ private fun SyncConditions(
                 FolderPairSyncConditions.Condition.SHARED_STORAGE_PERMISSION_MISSING -> R.string.sync_condition_storage_permission
                 FolderPairSyncConditions.Condition.INVALID_INTERVAL -> R.string.sync_condition_invalid_interval
                 FolderPairSyncConditions.Condition.NETWORK_REQUIRED -> R.string.sync_condition_network_required
-                FolderPairSyncConditions.Condition.UNMETERED_NETWORK_REQUIRED -> R.string.sync_condition_unmetered_required
+                FolderPairSyncConditions.Condition.LAN_WIFI_REQUIRED -> R.string.sync_condition_lan_wifi_required
                 FolderPairSyncConditions.Condition.CHARGING_REQUIRED -> R.string.sync_condition_charging_required
                 FolderPairSyncConditions.Condition.NO_SCHEDULED_DAYS -> R.string.sync_condition_no_scheduled_days
                 FolderPairSyncConditions.Condition.SCHEDULED_RUN -> R.string.sync_condition_scheduled
             }
-            Text("• ${stringResource(message)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val conditionText = stringResource(message)
+            Text("• $conditionText", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -343,9 +359,24 @@ private fun ActiveSyncSection(active: ActiveSync, onCancel: () -> Unit) {
                 Text(stringResource(R.string.sync_total_files, active.total), style = MaterialTheme.typography.labelSmall)
                 Text(stringResource(R.string.sync_completed_files, active.done), style = MaterialTheme.typography.labelSmall)
                 Text(
+                    stringResource(R.string.sync_transferred_size, formatTransferredSize(active.transferredBytes)),
+                    style = MaterialTheme.typography.labelSmall
+                )
+                Text(
                     stringResource(R.string.sync_remaining_files, (active.total - active.done).coerceAtLeast(0)),
                     style = MaterialTheme.typography.labelSmall
                 )
+                active.destinationDirectory?.let { destinationDirectory ->
+                    Text(
+                        destinationDirectory,
+                        modifier = Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 if (active.filePercent != null && active.message.isNotBlank()) {
                     Text(active.message, style = MaterialTheme.typography.labelMedium)
                 }
@@ -392,39 +423,12 @@ private fun directionArrow(pair: FolderPair): String = when (pair.syncMode) {
 
 /** Renders the remote label UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
-private fun remoteLabel(pair: FolderPair): String {
-    val targetRes = if (pair.remoteAccountId == null) R.string.local_target else R.string.remote_target
-    return stringResource(targetRes, pair.remoteFolder.ifBlank { "/" })
-}
-
-/** Renders the schedule label UI from its current state and forwards user actions to the relevant callbacks. */
-@Composable
-private fun scheduleLabel(pair: FolderPair): String = when (pair.scheduleMode) {
-    ScheduleMode.MANUAL -> stringResource(R.string.manual)
-    ScheduleMode.INTERVAL ->
-        if (pair.scheduleMinutes > 0) stringResource(R.string.every_minutes, pair.scheduleMinutes)
-        else stringResource(R.string.manual)
-    ScheduleMode.DAILY -> stringResource(R.string.daily_at,
-        "%02d:%02d".format(pair.dailyHour, pair.dailyMinute), daysSuffix(pair.daysOfWeek)
-    )
-}
-
-/** Provides the days suffix result required by the folder pairs screen component. */
-@Composable
-private fun daysSuffix(mask: Int): String {
-    if (mask == 0 || mask == 0b1111111) return ""
-    val letters = listOf(
-        stringResource(R.string.day_sunday_short),
-        stringResource(R.string.day_monday_short),
-        stringResource(R.string.day_tuesday_short),
-        stringResource(R.string.day_wednesday_short),
-        stringResource(R.string.day_thursday_short),
-        stringResource(R.string.day_friday_short),
-        stringResource(R.string.day_saturday_short)
-    )
-    val on = letters.filterIndexed { i, _ -> (mask shr i) and 1 == 1 }
-    if (on.isEmpty()) return ""
-    return " (${on.joinToString(", ")})"
+private fun remoteLabel(pair: FolderPair, accounts: Map<Long, Account>?): String {
+    val folder = pair.remoteFolder.ifBlank { "/" }
+    if (pair.remoteAccountId == null) return stringResource(R.string.local_target, folder)
+    val accountName = accounts?.get(pair.remoteAccountId)?.name?.takeIf { it.isNotBlank() }
+        ?: return stringResource(R.string.remote_target, folder)
+    return stringResource(R.string.remote_target_account, accountName, folder)
 }
 
 /** Renders the empty message UI from its current state and forwards user actions to the relevant callbacks. */

@@ -9,8 +9,11 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [Account::class, FolderPair::class, SyncLog::class, SyncStateEntry::class],
-    version = 8,
+    entities = [
+        Account::class, FolderPair::class, SyncLog::class, SyncStateEntry::class,
+        DestinationSnapshotEntry::class, DestinationSnapshotMeta::class
+    ],
+    version = 13,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -23,6 +26,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun syncLogDao(): SyncLogDao
     /** Synchronizes state dao with the configured data source. */
     abstract fun syncStateDao(): SyncStateDao
+    /** Provides the cached destination listing used to avoid repeated scans. */
+    abstract fun destinationSnapshotDao(): DestinationSnapshotDao
 
     companion object {
         /** Adds time-of-day scheduling columns; keeps existing interval pairs working. */
@@ -77,11 +82,92 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Adds scanned file counts and the trigger type to folder-pair status and sync logs. */
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            /** Migrates existing rows while marking historical triggers as unknown. */
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE folder_pairs ADD COLUMN lastCheckedFiles INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE sync_logs ADD COLUMN filesChecked INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE sync_logs ADD COLUMN syncTrigger TEXT NOT NULL DEFAULT 'UNKNOWN'")
+            }
+        }
+
+        /** Adds an optional Wi-Fi network name to scheduled folder pairs. */
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            /** Preserves existing pairs without restricting them to a named Wi-Fi network. */
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE folder_pairs ADD COLUMN wifiSsid TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /** Stores destination names and timestamps for successful outgoing syncs. */
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            /** Creates empty snapshot tables without changing existing pair or sync data. */
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS destination_snapshot_entries (" +
+                        "pairId INTEGER NOT NULL, relPath TEXT NOT NULL, isDirectory INTEGER NOT NULL, " +
+                        "size INTEGER NOT NULL, modifiedTime INTEGER NOT NULL, " +
+                        "modifiedTimeHasTimeOfDay INTEGER NOT NULL, " +
+                        "PRIMARY KEY(pairId, relPath))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS destination_snapshot_meta (" +
+                        "pairId INTEGER NOT NULL, configKey TEXT NOT NULL, PRIMARY KEY(pairId))"
+                )
+            }
+        }
+
+        /** Removes the retired Wi-Fi-name scheduling options without discarding folder-pair data. */
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            /** Rebuilds the pair table because SQLite column dropping is not available on all supported devices. */
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE folder_pairs_new (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "name TEXT NOT NULL, localFolder TEXT NOT NULL, remoteAccountId INTEGER, " +
+                        "remoteFolder TEXT NOT NULL, syncMode TEXT NOT NULL, direction TEXT NOT NULL, " +
+                        "conflictRule TEXT NOT NULL, versionExistingFiles INTEGER NOT NULL DEFAULT 1, " +
+                        "deleteOrphans INTEGER NOT NULL, includeSubfolders INTEGER NOT NULL, " +
+                        "includeFilter TEXT NOT NULL, excludeFilter TEXT NOT NULL, scheduleMode TEXT NOT NULL, " +
+                        "scheduleMinutes INTEGER NOT NULL, dailyHour INTEGER NOT NULL, dailyMinute INTEGER NOT NULL, " +
+                        "daysOfWeek INTEGER NOT NULL, requireCharging INTEGER NOT NULL, enabled INTEGER NOT NULL, " +
+                        "lastSyncTime INTEGER NOT NULL, lastStatus TEXT NOT NULL, " +
+                        "lastCheckedFiles INTEGER NOT NULL DEFAULT 0)"
+                )
+                db.execSQL(
+                    "INSERT INTO folder_pairs_new (id, name, localFolder, remoteAccountId, remoteFolder, " +
+                        "syncMode, direction, conflictRule, versionExistingFiles, deleteOrphans, includeSubfolders, " +
+                        "includeFilter, excludeFilter, scheduleMode, scheduleMinutes, dailyHour, dailyMinute, " +
+                        "daysOfWeek, requireCharging, enabled, lastSyncTime, lastStatus, lastCheckedFiles) " +
+                        "SELECT id, name, localFolder, remoteAccountId, remoteFolder, syncMode, direction, " +
+                        "conflictRule, versionExistingFiles, deleteOrphans, includeSubfolders, includeFilter, " +
+                        "excludeFilter, scheduleMode, scheduleMinutes, dailyHour, dailyMinute, daysOfWeek, " +
+                        "requireCharging, enabled, lastSyncTime, lastStatus, lastCheckedFiles FROM folder_pairs"
+                )
+                db.execSQL("DROP TABLE folder_pairs")
+                db.execSQL("ALTER TABLE folder_pairs_new RENAME TO folder_pairs")
+            }
+        }
+
+        /** Restores the unmetered-network option and adds optional extra local source folders. */
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            /** Keeps existing source paths and defaults older schedules to LAN/Wi-Fi only. */
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE folder_pairs ADD COLUMN requireWifi INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE folder_pairs ADD COLUMN additionalLocalFolders TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
+
         /** Builds the requested value from the supplied inputs. */
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "opensync.db")
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
-                .fallbackToDestructiveMigration()
+                .addMigrations(
+                    MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
+                    MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
+                    MIGRATION_11_12, MIGRATION_12_13
+                )
+                .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
     }
 }

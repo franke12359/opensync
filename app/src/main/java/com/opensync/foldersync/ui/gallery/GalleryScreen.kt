@@ -39,6 +39,8 @@ import com.opensync.foldersync.ZOOMED_IN
 import com.opensync.foldersync.savePhotoArea
 import com.opensync.foldersync.saveVideoStill
 import com.opensync.foldersync.visibleRegion
+import com.opensync.foldersync.GrowingFileDataSource
+import com.opensync.foldersync.files.ExplorerRepository
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -109,7 +111,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -298,7 +300,7 @@ fun GalleryScreen(
                         if (state.source is GallerySource.Device && !state.inAlbum) {
                             Box {
                                 IconButton(onClick = { sortMenuOpen = true }) {
-                                    Icon(Icons.Filled.Sort, contentDescription = stringResource(R.string.gallery_sort_albums))
+                                    Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = stringResource(R.string.gallery_sort_albums))
                                 }
                                 DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
                                     AlbumSort.entries.forEach { option ->
@@ -397,6 +399,8 @@ fun GalleryScreen(
             startIndex = index,
             onClose = vm::closeViewer,
             materialize = { vm.materialize(it) },
+            preparePlayback = { vm.preparePlayback(it) },
+            downloadPlayback = { item, cache -> vm.downloadPlayback(item, cache) },
             onShowDetails = { viewerDetails = it },
             onDelete = { viewerDeleteItem = it },
             onEdit = { launchEditor(it) },
@@ -823,6 +827,8 @@ private fun MediaViewer(
     startIndex: Int,
     onClose: () -> Unit,
     materialize: suspend (MediaItem) -> File,
+    preparePlayback: suspend (MediaItem) -> ExplorerRepository.PlaybackCache?,
+    downloadPlayback: suspend (MediaItem, ExplorerRepository.PlaybackCache) -> Unit,
     onShowDetails: (MediaItem) -> Unit = {},
     onDelete: (MediaItem) -> Unit = {},
     onEdit: (MediaItem) -> Unit = {},
@@ -948,6 +954,8 @@ private fun MediaViewer(
                         MediaPage(
                             item = item,
                             materialize = materialize,
+                            preparePlayback = preparePlayback,
+                            downloadPlayback = downloadPlayback,
                             active = active,
                             onPrev = { if (index > 0) index-- },
                             onNext = { if (index < items.lastIndex) index++ },
@@ -1135,6 +1143,8 @@ private fun BoxScope.CaptureButton(
 private fun MediaPage(
     item: MediaItem,
     materialize: suspend (MediaItem) -> File,
+    preparePlayback: suspend (MediaItem) -> ExplorerRepository.PlaybackCache?,
+    downloadPlayback: suspend (MediaItem, ExplorerRepository.PlaybackCache) -> Unit,
     active: Boolean,
     onPrev: () -> Unit,
     onNext: () -> Unit,
@@ -1145,7 +1155,33 @@ private fun MediaPage(
     onCapture: ((Capture) -> Unit)? = null // null hides the capture button
 ) {
     val model by produceState<Any?>(initialValue = item.deviceUri, item.key) {
-        value = item.deviceUri ?: runCatching { materialize(item) }.getOrNull()
+        if (item.deviceUri != null) {
+            value = item.deviceUri
+        } else {
+            val cache = if (item.isVideo) {
+                try {
+                    preparePlayback(item)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            } else null
+            if (cache != null) {
+                value = cache
+                try {
+                    downloadPlayback(item, cache)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    cache.file.delete()
+                } finally {
+                    cache.downloadMarker.delete()
+                }
+            } else {
+                value = runCatching { materialize(item) }.getOrNull()
+            }
+        }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
@@ -1184,21 +1220,33 @@ private fun VideoPlayer(
     onCapture: ((Capture) -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val uri: Uri = when (model) {
-        is Uri -> model
-        is File -> Uri.fromFile(model)
+    val cache = model as? ExplorerRepository.PlaybackCache
+    val uri: Uri = when {
+        model is Uri -> model
+        model is File -> Uri.fromFile(model)
+        cache != null -> Uri.fromFile(cache.file)
         else -> return
     }
-    val exo = remember(uri) {
+    val exo = remember(uri, cache) {
         ExoPlayer.Builder(context).build().apply {
-            setMediaItem(androidx.media3.common.MediaItem.fromUri(uri))
+            if (cache == null) {
+                setMediaItem(androidx.media3.common.MediaItem.fromUri(uri))
+            } else {
+                val dataSourceFactory = androidx.media3.datasource.DataSource.Factory {
+                    GrowingFileDataSource(cache.file, cache.downloadMarker, cache.expectedSize)
+                }
+                setMediaSource(
+                    androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(dataSourceFactory)
+                        .createMediaSource(androidx.media3.common.MediaItem.fromUri(uri))
+                )
+            }
             prepare()
             playWhenReady = false
         }
     }
     // Releasing the player makes it show its controls; that mustn't raise the bars over the next item.
     val alive = remember(uri) { booleanArrayOf(true) }
-    DisposableEffect(uri) { onDispose { alive[0] = false; exo.release() } }
+    DisposableEffect(uri, cache) { onDispose { alive[0] = false; exo.release() } }
     var scale by remember(uri) { mutableStateOf(1f) }
     var offset by remember(uri) { mutableStateOf(Offset.Zero) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }

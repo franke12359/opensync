@@ -8,7 +8,9 @@ import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Update
+import com.opensync.foldersync.util.PathUtil
 import kotlinx.coroutines.flow.Flow
+import java.io.File
 
 enum class SyncDirection(val label: String) {
     TO_REMOTE("To remote (upload)"),
@@ -45,6 +47,7 @@ data class FolderPair(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val localFolder: String,
+    @ColumnInfo(defaultValue = "'[]'") val additionalLocalFolders: List<String> = emptyList(),
     val remoteAccountId: Long? = null,
     val remoteFolder: String = "",
     val syncMode: SyncMode = SyncMode.TWO_WAY,
@@ -62,12 +65,39 @@ data class FolderPair(
     val dailyMinute: Int = 0,
     /** DAILY: bitmask of allowed weekdays, bit i where i = Calendar.DAY_OF_WEEK - 1 (0=Sun … 6=Sat). 127 = every day. */
     val daysOfWeek: Int = 0b1111111,
-    val requireWifi: Boolean = true,
+    @ColumnInfo(defaultValue = "1") val requireWifi: Boolean = true,
     val requireCharging: Boolean = false,
     val enabled: Boolean = true,
     val lastSyncTime: Long = 0,
-    val lastStatus: String = ""
-)
+    val lastStatus: String = "",
+    @ColumnInfo(defaultValue = "0") val lastCheckedFiles: Int = 0
+) {
+    /** The configured local source folders, with the original field kept for database compatibility. */
+    val localFolders: List<String>
+        get() = listOf(localFolder) + additionalLocalFolders
+
+    /** Non-blank source paths used when building providers and checking folder-pair configuration. */
+    val configuredLocalFolders: List<String>
+        get() = localFolders
+            .map(::canonicalLocalFolderPath)
+            .filter(String::isNotBlank)
+            .distinct()
+
+    /** Returns a copy with blank and repeated source paths removed before persistence. */
+    fun withDistinctLocalFolders(): FolderPair {
+        val folders = configuredLocalFolders
+        return copy(
+            localFolder = folders.firstOrNull().orEmpty(),
+            additionalLocalFolders = folders.drop(1)
+        )
+    }
+
+    private fun canonicalLocalFolderPath(path: String): String {
+        val normalized = PathUtil.normalize(path.trim())
+        return if (normalized.isBlank()) normalized
+        else runCatching { File(normalized).canonicalPath }.getOrDefault(normalized)
+    }
+}
 
 @Dao
 interface FolderPairDao {
@@ -106,4 +136,8 @@ interface FolderPairDao {
     /** Updates status and publishes the resulting state. */
     @Query("UPDATE folder_pairs SET lastSyncTime = :time, lastStatus = :status WHERE id = :id")
     suspend fun updateStatus(id: Long, time: Long, status: String)
+
+    /** Updates the last status and scanned file count for the completed sync. */
+    @Query("UPDATE folder_pairs SET lastSyncTime = :time, lastStatus = :status, lastCheckedFiles = :filesChecked WHERE id = :id")
+    suspend fun updateStatusWithCheckedFiles(id: Long, time: Long, status: String, filesChecked: Int)
 }

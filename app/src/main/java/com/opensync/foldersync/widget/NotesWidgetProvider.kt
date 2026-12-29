@@ -41,6 +41,7 @@ class NotesWidgetProvider : AppWidgetProvider() {
         }
 
         /** Updates widget and publishes the resulting state. */
+        @Suppress("DEPRECATION")
         private fun updateWidget(context: Context, manager: AppWidgetManager, id: Int) {
             val views = RemoteViews(context.packageName, R.layout.widget_notes)
 

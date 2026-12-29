@@ -62,7 +62,7 @@ object PdfAnnotator {
     /** Draws stroke onto the supplied canvas. */
     private fun drawStroke(cs: PDPageContentStream, s: AnnotStroke, w: Float, h: Float) {
         val c = s.colorArgb
-        cs.setStrokingColor(Color.red(c), Color.green(c), Color.blue(c))
+        cs.setStrokingColor(Color.red(c) / 255f, Color.green(c) / 255f, Color.blue(c) / 255f)
         cs.setLineWidth((s.normWidth * w).coerceAtLeast(0.5f))
         cs.setLineCapStyle(1)
         cs.setLineJoinStyle(1)
@@ -87,7 +87,7 @@ object PdfAnnotator {
     /** Draws text onto the supplied canvas. */
     private fun drawText(cs: PDPageContentStream, t: AnnotText, w: Float, h: Float) {
         val c = t.colorArgb
-        cs.setNonStrokingColor(Color.red(c), Color.green(c), Color.blue(c))
+        cs.setNonStrokingColor(Color.red(c) / 255f, Color.green(c) / 255f, Color.blue(c) / 255f)
         val fontSize = (t.normSize * w).coerceAtLeast(6f)
         cs.beginText()
         cs.setFont(PDType1Font.HELVETICA, fontSize)

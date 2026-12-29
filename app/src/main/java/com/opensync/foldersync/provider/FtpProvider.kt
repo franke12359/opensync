@@ -14,6 +14,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.regex.Pattern
+
+internal fun <T> nonEmptyMlsdListing(files: Array<T>?): Array<T>? = files?.takeIf { it.isNotEmpty() }
 
 /** FTP / FTPS backend built on Apache Commons Net. */
 class FtpProvider(
@@ -24,57 +27,107 @@ class FtpProvider(
     private val rootPath: String,
     private val useTls: Boolean,
     private val passiveMode: Boolean,
-    private val allowSelfSigned: Boolean
+    private val allowSelfSigned: Boolean,
+    private val onActivityLog: (String) -> Unit = {}
 ) : StorageProvider {
 
     private var client: FTPClient? = null
+    private var mlsdSupported: Boolean? = null
 
     /** Provides the client result required by the ftp provider component. */
     private fun client() = client ?: throw IOException("FTP not connected")
     /** Produces full for the ftp workflow. */
     private fun full(rel: String) = PathUtil.join(rootPath, rel)
+    private fun logActivity(message: String) {
+        runCatching {
+            onActivityLog("${if (useTls) "FTPS" else "FTP"} $host:${if (port > 0) port else 21} $message")
+        }
+    }
 
     /** Validates that the configured storage provider can be reached and used. */
     override fun connect() {
-        val c = if (useTls) FTPSClient("TLS", false) else FTPClient()
-        if (useTls && allowSelfSigned) {
-            (c as FTPSClient).trustManager = TrustManagerUtils.getAcceptAllTrustManager()
+        logActivity("connect requested root='$rootPath' passive=$passiveMode")
+        try {
+            val c = if (useTls) FTPSClient("TLS", false) else FTPClient()
+            if (useTls && allowSelfSigned) {
+                (c as FTPSClient).trustManager = TrustManagerUtils.getAcceptAllTrustManager()
+            }
+            c.connectTimeout = 20_000
+            c.connect(host, if (port > 0) port else 21)
+            if (!FTPReply.isPositiveCompletion(c.replyCode)) {
+                c.disconnect()
+                throw IOException("FTP connect failed: ${c.replyString}")
+            }
+            if (!c.login(username, password)) {
+                c.disconnect()
+                throw IOException("FTP login failed for user '$username'")
+            }
+            if (useTls) {
+                val fs = c as FTPSClient
+                fs.execPBSZ(0L)
+                fs.execPROT("P")
+            }
+            c.setFileType(FTP.BINARY_FILE_TYPE)
+            c.controlEncoding = "UTF-8"
+            if (passiveMode) c.enterLocalPassiveMode() else c.enterLocalActiveMode()
+            client = c
+            mlsdSupported = null
+            logActivity("connected reply=${c.replyCode} ${c.replyString}")
+        } catch (e: Exception) {
+            logActivity("connect failed: ${e.javaClass.simpleName}: ${e.message.orEmpty()}")
+            throw e
         }
-        c.connectTimeout = 20_000
-        c.connect(host, if (port > 0) port else 21)
-        if (!FTPReply.isPositiveCompletion(c.replyCode)) {
-            c.disconnect()
-            throw IOException("FTP connect failed: ${c.replyString}")
-        }
-        if (!c.login(username, password)) {
-            c.disconnect()
-            throw IOException("FTP login failed for user '$username'")
-        }
-        if (useTls) {
-            val fs = c as FTPSClient
-            fs.execPBSZ(0L)
-            fs.execPROT("P")
-        }
-        c.setFileType(FTP.BINARY_FILE_TYPE)
-        c.controlEncoding = "UTF-8"
-        if (passiveMode) c.enterLocalPassiveMode() else c.enterLocalActiveMode()
-        client = c
     }
 
     /** Lists the immediate children of the requested directory. */
     override fun listDir(relDir: String): List<RemoteFile> {
-        val files = client().listFiles(full(relDir)) ?: emptyArray()
-        return files
-            .filter { it != null && it.name != "." && it.name != ".." }
-            .map {
+        val directory = full(relDir)
+        val c = try {
+            client()
+        } catch (e: Exception) {
+            logActivity("list failed path='$directory': ${e.javaClass.simpleName}: ${e.message.orEmpty()}")
+            throw e
+        }
+        logActivity("directory listing requested path='$directory'")
+        return try {
+            val (files, usedMlsd) = if (mlsdSupported != false) {
+                try {
+                    logActivity("MLSD requested path='$directory'")
+                    val mlsdFiles = nonEmptyMlsdListing(c.mlistDir(directory))
+                        ?: throw IOException("FTP MLSD returned no listing")
+                    mlsdSupported = true
+                    mlsdFiles to true
+                } catch (e: IOException) {
+                    logActivity("MLSD failed path='$directory' reply=${c.replyCode} ${c.replyString} error=${e.message.orEmpty()}; falling back to LIST")
+                    mlsdSupported = false
+                    (c.listFiles(directory) ?: emptyArray()) to false
+                }
+            } else {
+                logActivity("LIST requested path='$directory' (MLSD unavailable)")
+                (c.listFiles(directory) ?: emptyArray()) to false
+            }
+            val visibleFiles = files.filter { it != null && it.name != "." && it.name != ".." }
+            logActivity("directory listing completed command=${if (usedMlsd) "MLSD" else "LIST"} path='$directory' reply=${c.replyCode} ${c.replyString} entries=${visibleFiles.size}")
+            visibleFiles.forEach { file ->
+                logActivity("listing entry path='$directory' raw=${file.rawListing ?: file.name}")
+            }
+            visibleFiles.map { file ->
+                val hasTimeOfDay = file.timestamp != null &&
+                    FtpTimestampPrecision.hasTimeOfDay(file.rawListing, file.name, usedMlsd)
                 RemoteFile(
-                    relPath = PathUtil.childRel(relDir, it.name),
-                    name = it.name,
-                    isDirectory = it.isDirectory,
-                    size = it.size,
-                    modifiedTime = it.timestamp?.timeInMillis ?: 0L
+                    relPath = PathUtil.childRel(relDir, file.name),
+                    name = file.name,
+                    isDirectory = file.isDirectory,
+                    size = file.size,
+                    modifiedTime = file.timestamp?.timeInMillis ?: 0L,
+                    modifiedTimeHasTimeOfDay = hasTimeOfDay,
+                    timestampDiagnostic = file.rawListing.takeUnless { hasTimeOfDay }
                 )
             }
+        } catch (e: Exception) {
+            logActivity("directory listing failed path='$directory' reply=${c.replyCode} ${c.replyString} error=${e.javaClass.simpleName}: ${e.message.orEmpty()}")
+            throw e
+        }
     }
 
     /** Returns metadata for the requested remote path, or null when it does not exist. */
@@ -154,10 +207,12 @@ class FtpProvider(
     /** Closes the current view and releases associated resources. */
     override fun close() {
         client?.let {
+            logActivity("disconnect requested")
             runCatching { if (it.isConnected) it.logout() }
             runCatching { if (it.isConnected) it.disconnect() }
         }
         client = null
+        mlsdSupported = null
     }
 
     /** Provides the gmt result required by the ftp provider component. */
@@ -165,5 +220,18 @@ class FtpProvider(
         val fmt = SimpleDateFormat("yyyyMMddHHmmss", Locale.US)
         fmt.timeZone = TimeZone.getTimeZone("GMT")
         return fmt.format(Date(millis))
+    }
+}
+
+/** Detects whether the FTP listing actually carried a time of day, not just a calendar date. */
+internal object FtpTimestampPrecision {
+    private val listTime = Pattern.compile("\\b\\d{1,2}:\\d{2}(?::\\d{2})?\\b")
+    private val mlsdModify = Pattern.compile("(?i)(?:^|;)modify=\\d{14}(?:\\.\\d+)?(?:;|$)")
+
+    fun hasTimeOfDay(rawListing: String?, name: String, usedMlsd: Boolean): Boolean {
+        val listing = rawListing ?: return false
+        val nameStart = listing.lastIndexOf(name).takeIf { it >= 0 } ?: listing.length
+        val metadata = listing.substring(0, nameStart)
+        return (if (usedMlsd) mlsdModify else listTime).matcher(metadata).find()
     }
 }

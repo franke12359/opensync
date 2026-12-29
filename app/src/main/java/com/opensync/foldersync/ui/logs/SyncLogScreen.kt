@@ -7,10 +7,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.opensync.foldersync.ui.common.verticalScrollbar
@@ -27,14 +24,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -45,7 +38,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.opensync.foldersync.Graph
 import com.opensync.foldersync.R
 import com.opensync.foldersync.data.SyncLog
-import com.opensync.foldersync.ui.formatBytes
+import com.opensync.foldersync.data.SYNC_TRIGGER_MANUAL
+import com.opensync.foldersync.data.SYNC_TRIGGER_SCHEDULED
 import com.opensync.foldersync.ui.formatTimestamp
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -109,7 +103,6 @@ fun SyncLogScreen(
 /** Renders the log card UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun LogCard(log: SyncLog) {
-    var showDetails by remember(log.id) { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(16.dp)) {
             Icon(
@@ -120,35 +113,26 @@ private fun LogCard(log: SyncLog) {
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(log.pairName.ifBlank { stringResource(R.string.folder_pair_fallback) }, style = MaterialTheme.typography.titleSmall)
-                Text(formatTimestamp(log.startTime), style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(log.message, style = MaterialTheme.typography.bodyMedium)
-                if (log.state == "RUNNING" || log.state == "INTERRUPTED") {
-                    Text(stringResource(if (log.state == "RUNNING") R.string.running else R.string.interrupted),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.tertiary)
+                val statusTime = log.endTime.takeIf { it > 0 } ?: log.startTime
+                Text(
+                    "${formatTimestamp(statusTime)}  •  ${log.message}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val trigger = when (log.syncTrigger) {
+                    SYNC_TRIGGER_MANUAL -> stringResource(R.string.sync_trigger_manual)
+                    SYNC_TRIGGER_SCHEDULED -> stringResource(R.string.sync_trigger_scheduled)
+                    else -> stringResource(R.string.sync_trigger_unknown)
                 }
-                if (log.success) {
-                    Text(
-                        stringResource(R.string.copied_deleted_bytes,
-                            log.filesCopied, log.filesDeleted, formatBytes(log.bytesTransferred)),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (log.details.isNotBlank()) {
-                    TextButton(onClick = { showDetails = !showDetails }) {
-                        Text(stringResource(if (showDetails) R.string.hide_detailed_protocol else R.string.show_detailed_protocol))
-                    }
-                    if (showDetails) {
-                        Text(
-                            log.details,
-                            modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                Text(
+                    stringResource(
+                        R.string.sync_log_metadata,
+                        stringResource(R.string.sync_checked_files, log.filesChecked),
+                        trigger
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

@@ -11,11 +11,34 @@ data class ActiveSync(
     val message: String,
     val done: Int,
     val total: Int,
-    val filePercent: Int? = null
+    val filePercent: Int? = null,
+    val destinationDirectory: String? = null,
+    val transferredBytes: Long = 0L
 ) {
     val indeterminate: Boolean get() = total <= 0
     val fraction: Float get() = if (total <= 0) 0f else {
         ((done + (filePercent ?: 0) / 100f) / total).coerceIn(0f, 1f)
+    }
+}
+
+/** Formats cumulative transfer bytes using rounded binary megabytes or gigabytes. */
+internal fun formatTransferredSize(bytes: Long): String {
+    val safeBytes = bytes.coerceAtLeast(0L)
+    val megabyte = 1024L * 1024L
+    val gigabyte = megabyte * 1024L
+    val unit = if (safeBytes >= gigabyte) gigabyte else megabyte
+    val rounded = safeBytes / unit + if (safeBytes % unit >= unit / 2) 1 else 0
+    return "$rounded ${if (unit == gigabyte) "GB" else "MB"}"
+}
+
+/** Combines the configured destination root with the directory containing the current file. */
+internal fun destinationDirectoryPath(destinationRoot: String, destinationRelPath: String): String {
+    val root = destinationRoot.trimEnd('/')
+    val relativeDirectory = destinationRelPath.substringBeforeLast('/', "")
+    return when {
+        relativeDirectory.isBlank() -> root.ifBlank { "/" }
+        root.isBlank() -> "/$relativeDirectory"
+        else -> "$root/$relativeDirectory"
     }
 }
 

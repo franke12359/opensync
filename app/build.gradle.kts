@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.gradle.api.tasks.Copy
 
 plugins {
     id("com.android.application")
@@ -17,6 +18,15 @@ val appVersionCode = versionProps.getProperty("versionCode")?.trim()?.toInt()
 val appVersionName = versionProps.getProperty("versionName")?.trim()
     ?: error("versionName must be defined in version.properties")
 
+val generatedReadmeAssets = layout.buildDirectory.dir("generated/readmeAssets").get().asFile
+val copyReadmeAsset = tasks.register<Copy>("copyReadmeAsset") {
+    from(rootProject.files(
+        "README.md", "README.en.md", "README.da.md",
+        "ARCHITECTURE.md", "SYNC.md", "security.md", "agents.md", "RELEASING.md"
+    ))
+    into(generatedReadmeAssets)
+}
+
 // Optional release signing. Create keystore.properties (git-ignored) to sign releases with
 // your own key; otherwise releases fall back to the debug key (fine for personal use).
 val keystoreProps = Properties().apply {
@@ -27,6 +37,7 @@ val keystoreProps = Properties().apply {
 android {
     namespace = "com.opensync.foldersync"
     compileSdk = 35
+    sourceSets.getByName("main").assets.srcDir(generatedReadmeAssets)
 
     defaultConfig {
         applicationId = "com.opensync.foldersync"
@@ -85,6 +96,10 @@ android {
             excludes += "META-INF/versions/**/OSGI-INF/MANIFEST.MF"
         }
     }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(copyReadmeAsset)
 }
 
 dependencies {

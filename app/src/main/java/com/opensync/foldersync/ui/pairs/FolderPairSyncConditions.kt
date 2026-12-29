@@ -17,7 +17,7 @@ internal object FolderPairSyncConditions {
         SHARED_STORAGE_PERMISSION_MISSING,
         INVALID_INTERVAL,
         NETWORK_REQUIRED,
-        UNMETERED_NETWORK_REQUIRED,
+        LAN_WIFI_REQUIRED,
         CHARGING_REQUIRED,
         NO_SCHEDULED_DAYS,
         SCHEDULED_RUN
@@ -30,7 +30,7 @@ internal object FolderPairSyncConditions {
         hasAllFilesAccess: Boolean,
         externalStorageRoot: String
     ): List<Condition> = buildList {
-        if (pair.localFolder.isBlank()) add(Condition.LOCAL_FOLDER_MISSING)
+        if (pair.configuredLocalFolders.isEmpty()) add(Condition.LOCAL_FOLDER_MISSING)
         if (pair.remoteAccountId != null && accounts != null && pair.remoteAccountId !in accounts) {
             add(Condition.REMOTE_ACCOUNT_MISSING)
         }
@@ -68,7 +68,7 @@ internal object FolderPairSyncConditions {
     /** Adds the constraints that WorkManager applies to scheduled work for this pair. */
     private fun MutableList<Condition>.addScheduledConstraints(pair: FolderPair) {
         if (pair.remoteAccountId != null) {
-            add(if (pair.requireWifi) Condition.UNMETERED_NETWORK_REQUIRED else Condition.NETWORK_REQUIRED)
+            add(if (pair.requireWifi) Condition.LAN_WIFI_REQUIRED else Condition.NETWORK_REQUIRED)
         }
         if (pair.requireCharging) add(Condition.CHARGING_REQUIRED)
     }
@@ -80,7 +80,7 @@ internal object FolderPairSyncConditions {
         externalStorageRoot: String
     ): Boolean {
         val roots = buildList {
-            add(pair.localFolder)
+            addAll(pair.configuredLocalFolders)
             val account = pair.remoteAccountId?.let { accounts?.get(it) }
             when {
                 pair.remoteAccountId == null -> add(pair.remoteFolder)

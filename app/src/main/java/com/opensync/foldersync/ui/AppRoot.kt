@@ -28,14 +28,11 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -65,15 +62,11 @@ import com.opensync.foldersync.ui.pairs.FolderPairEditScreen
 import com.opensync.foldersync.ui.pairs.FolderPairsScreen
 import com.opensync.foldersync.ui.settings.SettingsScreen
 import com.opensync.foldersync.ui.vault.VaultScreen
-import com.opensync.foldersync.update.AppPrefs
 import com.opensync.foldersync.update.AppUpdater
 import com.opensync.foldersync.R
 import kotlinx.coroutines.launch
 
 private data class DrawerEntry(val route: String, val label: String, val icon: ImageVector)
-
-/** Top-level destinations whose selection is remembered across app launches. */
-private val PERSISTED_ROUTES = setOf("files", "gallery", "notes", "vault", "pairs", "logs", "accounts", "settings")
 
 /** Renders the app root UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
@@ -84,15 +77,6 @@ fun AppRoot() {
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-
-    val context = LocalContext.current
-    val prefs = remember { AppPrefs(context) }
-    val startRoute = remember { prefs.lastRoute.takeIf { it in PERSISTED_ROUTES } ?: "files" }
-    // Remember the last top-level screen so the app reopens where it was left.
-    LaunchedEffect(currentRoute) {
-        val r = currentRoute
-        if (r != null && r in PERSISTED_ROUTES) prefs.lastRoute = r
-    }
 
     val fullscreen by FullscreenState.active.collectAsState()
     val openDrawer: () -> Unit = { scope.launch { drawerState.open() } }
@@ -114,7 +98,7 @@ fun AppRoot() {
             DrawerContent(currentRoute = currentRoute, onNavigate = navigateTo)
         }
     ) {
-        NavHost(navController = navController, startDestination = startRoute) {
+        NavHost(navController = navController, startDestination = "pairs") {
             composable("files") {
                 ExplorerScreen(
                     openDrawer = openDrawer,
@@ -232,7 +216,12 @@ fun AppRoot() {
                 )
             }
             composable("logs") { SyncLogScreen(openDrawer = openDrawer) }
-            composable("settings") { SettingsScreen(openDrawer = openDrawer) }
+            composable("settings") {
+                SettingsScreen(
+                    openDrawer = openDrawer,
+                    onOpenFolderPairs = { navigateTo("pairs") }
+                )
+            }
 
             composable(
                 "pair/{id}",

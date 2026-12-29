@@ -339,8 +339,8 @@ class S3Provider(
         extraSigned: Map<String, String> = emptyMap()
     ): Signed {
         val now = Date()
-        val amzDate = AMZ_DATE.get().format(now)
-        val dateStamp = DATE_STAMP.get().format(now)
+        val amzDate = AMZ_DATE.get()!!.format(now)
+        val dateStamp = DATE_STAMP.get()!!.format(now)
 
         val canonicalQuery = query.entries
             .sortedBy { it.key }

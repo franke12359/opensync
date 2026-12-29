@@ -17,11 +17,12 @@ Dokumente. Die App verbindet lokalen Speicher mit Netzwerk- und Cloud-Speichern.
   konfigurieren. Backup-Läufe erhalten ein detailliertes, fortsetzbares Protokoll; optional wird
   der Abschlussbericht über ein konfiguriertes SMTP-Konto versendet, höchstens einmal pro lokalem
   Kalendertag. Bei ausgehenden Einweg-Synchronisierungen werden Dateinamen nur im Zielpfad
-  portabilisiert; geänderte Zielnamen erhalten einen Hash des Quellnamens und Namen über 217
-  Zeichen werden gekürzt. Das Versionieren ersetzter Zieldateien lässt sich pro Ordnerpaar
-  abschalten, um sie stattdessen gemäß Konfliktregel zu überschreiben. Quellen bleiben unverändert.
-  Ersetzungen, Versionierung und Grenzen sind in
-  [ARCHITECTURE.md](ARCHITECTURE.md#namensbehandlung-zielkonflikte-und-grenzen) beschrieben.
+  portabilisiert; geänderte Zielnamen erhalten einen vierstelligen Hash des Quellnamens und Namen
+  über 217 Zeichen werden gekürzt. Zwei-Wege-Läufe ordnen eindeutig normalisierte Namen dem
+  Originalpfad zu; parallele Jobs reservieren Zielverzeichnisse. Das Versionieren ersetzter
+  Zieldateien lässt sich pro Ordnerpaar abschalten, um sie gemäß Konfliktregel zu überschreiben.
+  Quellen bleiben unverändert. Details stehen in [SYNC.md](SYNC.md) und
+  [ARCHITECTURE.md](ARCHITECTURE.md#namensbehandlung-zielkonflikte-und-grenzen).
 - **Notizen:** Markdown-Notizen lokal oder auf unterstützten Konten verwalten; Notizen exportieren
   und Notiz-Widgets verwenden.
 - **Tresor:** Dateien in einem passwortgeschützten, verschlüsselten privaten Tresor speichern.
@@ -33,9 +34,10 @@ Dokumente. Die App verbindet lokalen Speicher mit Netzwerk- und Cloud-Speichern.
 - **Sprache:** englische, deutsche und dänische Oberfläche; standardmäßig folgt die App der
   Gerätesprache, optional kann in den Einstellungen eine unterstützte Sprache fest gewählt werden.
 
-Ausführliche technische Übersicht: [ARCHITECTURE.md](ARCHITECTURE.md). Hinweise zu gespeicherten
-Daten, Berechtigungen und Transport-Sicherheit: [security.md](security.md). Projektspezifische
-Arbeitsregeln für Coding-Agenten: [agents.md](agents.md).
+Ausführliche technische Übersicht: [ARCHITECTURE.md](ARCHITECTURE.md). Ablauf und Regeln der
+Synchronisierung: [SYNC.md](SYNC.md). Hinweise zu gespeicherten Daten, Berechtigungen und
+Transport-Sicherheit: [security.md](security.md). Projektspezifische Arbeitsregeln für
+Coding-Agenten: [agents.md](agents.md).
 
 ## Voraussetzungen
 

@@ -106,18 +106,97 @@ class SyncEngineSecurityTest {
     }
 
     @Test
+    fun twoWaySyncDoesNotCopyBackAUniquelyMatchedPortableFilename() {
+        val sourceName = "Müller.txt"
+        val portableName = PathUtil.portableFileName(sourceName)
+        val local = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile(sourceName, sourceName, false, 3, 10_000)))
+        )
+        val remote = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile(portableName, portableName, false, 3, 10_000)))
+        )
+
+        val result = engine(local, remote, syncMode = SyncMode.TWO_WAY).run(emptyList(), null)
+
+        assertTrue("The normalized remote file must not be downloaded as a second local file", remote.downloadedPaths.isEmpty())
+        assertTrue("The matching local file must not be uploaded again", remote.uploadedPaths.isEmpty())
+        assertEquals(sourceName, result.newState.single().relPath)
+    }
+
+    @Test
+    fun changedPortableRemoteFileIsDownloadedToItsMatchedOriginalPath() {
+        val sourceName = "Müller.txt"
+        val portableName = PathUtil.portableFileName(sourceName)
+        val local = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile(sourceName, sourceName, false, 3, 10_000)))
+        )
+        val remote = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile(portableName, portableName, false, 3, 20_000)))
+        )
+        val previousState = listOf(SyncStateEntry(1, sourceName, 3, 10_000, 3, 10_000))
+
+        engine(local, remote, syncMode = SyncMode.TWO_WAY).run(previousState, null)
+
+        assertTrue("The normalized remote path should be downloaded", remote.downloadedPaths.contains(portableName))
+        assertTrue("The content should be restored under its matched original name", local.uploadedPaths.contains(sourceName))
+    }
+
+    @Test
+    fun ambiguousPortableFilenameMatchIsNotTreatedAsTheSameFile() {
+        val sourceNamesByPortableName = LinkedHashMap<String, String>()
+        var collidingNames: Pair<String, String>? = null
+        for (value in 0 until 4096) {
+            val sourceName = "file" + value.toString(2).padStart(12, '0')
+                .map { if (it == '0') '*' else '?' }
+                .joinToString("") + ".txt"
+            val portableName = PathUtil.portableFileName(sourceName)
+            val previousName = sourceNamesByPortableName.putIfAbsent(portableName, sourceName)
+            if (previousName != null) {
+                collidingNames = previousName to sourceName
+                break
+            }
+        }
+        val (firstName, secondName) = checkNotNull(collidingNames)
+        val portableName = PathUtil.portableFileName(firstName)
+        val local = MemoryProvider(
+            entries = mapOf("" to listOf(
+                RemoteFile(firstName, firstName, false, 3, 10_000),
+                RemoteFile(secondName, secondName, false, 3, 10_000)
+            ))
+        )
+        val remote = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile(portableName, portableName, false, 3, 10_000)))
+        )
+
+        engine(local, remote, syncMode = SyncMode.TWO_WAY).run(emptyList(), null)
+
+        assertTrue("Ambiguous matches must not suppress the existing remote file download", remote.downloadedPaths.contains(portableName))
+        assertTrue(remote.uploadedPaths.contains(firstName))
+        assertTrue(remote.uploadedPaths.contains(secondName))
+    }
+
+    @Test
     fun localFileNamesArePortableOnlyAtTheDestination() {
         val root = temporaryFolder.newFolder("local-source")
         val original = File(root, "ä ö ü Ä Ö Ü ß æ ø å Æ Ø Å file.txt")
         original.writeText("content")
         val destination = MemoryProvider()
+        val currentFileMessages = mutableListOf<String>()
+        val progress = object : SyncEngine.Progress {
+            override fun update(message: String, done: Int, total: Int) = Unit
 
-        engine(LocalProvider(root.absolutePath), destination).run(emptyList(), null)
+            override fun updateFile(message: String, done: Int, total: Int, filePercent: Int) {
+                currentFileMessages += message
+            }
+        }
+
+        engine(LocalProvider(root.absolutePath), destination).run(emptyList(), progress)
 
         val portableName = PathUtil.portableFileName(original.name)
         assertTrue("the source file must keep its original name", original.isFile)
-        assertTrue(portableName.matches(Regex("ae_oe_ue_Ae_Oe_Ue_ss_ae_oe_aa_Ae_Oe_Aa_file~[0-9a-f]{16}\\.txt")))
+        assertTrue(portableName.matches(Regex("ae_oe_ue_Ae_Oe_Ue_ss_ae_oe_aa_Ae_Oe_Aa_file~[0-9a-f]{4}\\.txt")))
         assertTrue("the portable path must be uploaded", destination.uploadedPaths.contains(portableName))
+        assertTrue("transfer progress must show the actual destination filename", currentFileMessages.contains("↑ ${original.name} → $portableName"))
         assertTrue("the file contents must be retained", destination.hasContent(portableName, "content".toByteArray()))
     }
 
@@ -136,7 +215,7 @@ class SyncEngineSecurityTest {
         val (originalTarget, versionedTarget) = destination.renamedPaths.single()
         assertEquals(portableName, originalTarget)
         val targetDate = SimpleDateFormat("yyyy-MM-dd_HH.mm.ss", Locale.US).format(Date(1_000L))
-        assertEquals("${portableName.removeSuffix(".txt")} ($targetDate).txt", versionedTarget)
+        assertEquals("${portableName.removeSuffix(".txt")}($targetDate).txt", versionedTarget)
         assertTrue(destination.hasContent(versionedTarget, ByteArray(8)))
         assertTrue(destination.hasContent(portableName, "new content".toByteArray()))
         assertTrue("the local source must remain unchanged", original.isFile)
@@ -146,6 +225,43 @@ class SyncEngineSecurityTest {
 
         assertEquals("an unchanged second run must not create another version", 1, destination.renamedPaths.size)
         assertEquals("an unchanged second run must not re-upload", 1, destination.uploadedPaths.count { it == portableName })
+    }
+
+    @Test
+    fun backupDoesNotVersionOrTransferSameSizeFilesWithMatchingMinuteTimestamp() {
+        val root = temporaryFolder.newFolder("same-minute-source")
+        File(root, "report.txt").apply {
+            writeText("same size")
+            setLastModified(59_000L)
+        }
+        val destination = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile("report.txt", "report.txt", false, 9, 1_000L)))
+        )
+
+        engine(LocalProvider(root.absolutePath), destination, syncMode = SyncMode.BACKUP).run(emptyList(), null)
+
+        assertTrue("a matching minute timestamp and size should not trigger a transfer", destination.uploadedPaths.isEmpty())
+        assertTrue("an unchanged destination should not be versioned", destination.renamedPaths.isEmpty())
+    }
+
+    @Test
+    fun backupVersionsChangedFileEvenWhenSourceAndDestinationHaveTheSameCalendarDay() {
+        val root = temporaryFolder.newFolder("same-day-source")
+        File(root, "report.txt").apply {
+            writeText("new bytes")
+            setLastModified(60_000L)
+        }
+        val destination = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile("report.txt", "report.txt", false, 9, 1_000L)))
+        )
+
+        engine(
+            LocalProvider(root.absolutePath), destination,
+            syncMode = SyncMode.BACKUP, conflictRule = ConflictRule.LOCAL_WINS
+        ).run(emptyList(), null)
+
+        assertTrue("different minutes on the same day do not make a changed target unchanged", destination.renamedPaths.isNotEmpty())
+        assertTrue("the source file should be uploaded", destination.uploadedPaths.contains("report.txt"))
     }
 
     @Test
@@ -226,6 +342,52 @@ class SyncEngineSecurityTest {
     }
 
     @Test
+    fun newerWinsDoesNotOverwriteDateOnlyDestinationFromSameDay() {
+        val source = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile("file.txt", "file.txt", false, 3, 20_000)))
+        )
+        val destination = MemoryProvider(
+            entries = mapOf("" to listOf(
+                RemoteFile("file.txt", "file.txt", false, 3, 10_000, modifiedTimeHasTimeOfDay = false)
+            ))
+        )
+
+        engine(source, destination, versionExistingFiles = false).run(emptyList(), null)
+
+        assertTrue("A date-only destination from the same day must be retained", destination.uploadedPaths.isEmpty())
+    }
+
+    @Test
+    fun newerWinsOverwritesDateOnlyDestinationOnlyWhenSourceDateIsNewer() {
+        val source = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile("file.txt", "file.txt", false, 3, 86_401_000)))
+        )
+        val destination = MemoryProvider(
+            entries = mapOf("" to listOf(
+                RemoteFile("file.txt", "file.txt", false, 3, 1_000, modifiedTimeHasTimeOfDay = false)
+            ))
+        )
+
+        engine(source, destination, versionExistingFiles = false).run(emptyList(), null)
+
+        assertEquals(listOf("file.txt"), destination.uploadedPaths)
+    }
+
+    @Test
+    fun newerWinsDoesNotOverwriteWhenFullTimestampsAreEqual() {
+        val source = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile("file.txt", "file.txt", false, 4, 20_000)))
+        )
+        val destination = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile("file.txt", "file.txt", false, 3, 20_000)))
+        )
+
+        engine(source, destination).run(emptyList(), null)
+
+        assertTrue("An equal full timestamp must not be overwritten", destination.uploadedPaths.isEmpty())
+    }
+
+    @Test
     fun localWinsOverwritesANewerDestinationFile() {
         val root = temporaryFolder.newFolder("local-wins-source")
         File(root, "report.txt").apply {
@@ -258,10 +420,10 @@ class SyncEngineSecurityTest {
 
         assertTrue(original.isFile)
         assertTrue(samePortableName.isFile)
-        assertTrue("the transliterated name should include its source hash", portableName.matches(Regex("Mueller~[0-9a-f]{16}\\.txt")))
+        assertTrue("the transliterated name should include its source hash", portableName.matches(Regex("Mueller~[0-9a-f]{4}\\.txt")))
         assertTrue("both targets should be uploaded without a collision", destination.uploadedPaths.contains(portableName) &&
             destination.uploadedPaths.contains("Mueller.txt"))
-        assertTrue("a filename changed only for whitespace should also include its hash", safeName.matches(Regex("safe_file~[0-9a-f]{16}\\.txt")))
+        assertTrue("a filename changed only for whitespace should also include its hash", safeName.matches(Regex("safe_file~[0-9a-f]{4}\\.txt")))
         assertTrue(destination.uploadedPaths.contains(safeName))
         assertTrue("remote collision paths must not be deleted", destination.deletedFiles.isEmpty())
         assertTrue("distinct hashed names should not be reported as a collision", !result.message.contains("portable filename collision"))
@@ -353,6 +515,68 @@ class SyncEngineSecurityTest {
 
         assertTrue("Old file with 0 mtime should be versioned", destination.renamedPaths.isNotEmpty())
         assertTrue("New file should be uploaded", destination.uploadedPaths.contains("file.txt"))
+    }
+
+    @Test
+    fun incompleteFtpTimestampAbortsVersionedSyncBeforeCopying() {
+        val source = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile("file.txt", "file.txt", false, 3, 2_000)))
+        )
+        val destination = MemoryProvider(
+            entries = mapOf("" to listOf(
+                RemoteFile(
+                    "file.txt", "file.txt", false, 3, 1_000,
+                    modifiedTimeHasTimeOfDay = false,
+                    timestampDiagnostic = "-rw-r--r-- 1 user group 3 Jan 01 2024 file.txt"
+                )
+            ))
+        )
+        var warning = ""
+        var diagnostic = ""
+        val progress = object : SyncEngine.Progress {
+            override fun update(message: String, done: Int, total: Int) = Unit
+            override fun warning(message: String) { warning = message }
+            override fun diagnostic(message: String) { diagnostic = message }
+        }
+
+        val result = runCatching {
+            engine(
+                source, destination, syncMode = SyncMode.BACKUP,
+                conflictRule = ConflictRule.LOCAL_WINS, versionExistingFiles = true
+            ).run(emptyList(), progress)
+        }
+
+        assertTrue("A date-only FTP timestamp must abort versioned sync", result.isFailure)
+        assertTrue("The warning should explain the missing time", warning.contains("without a time"))
+        assertTrue("The raw FTP listing should be recorded as diagnostic detail", diagnostic.contains("Jan 01 2024 file.txt"))
+        assertTrue("The old target must not be renamed", destination.renamedPaths.isEmpty())
+        assertTrue("No replacement file must be uploaded", destination.uploadedPaths.isEmpty())
+    }
+
+    @Test
+    fun incompleteFtpTimestampCanBeOverwrittenWhenVersioningIsDisabled() {
+        val source = MemoryProvider(
+            entries = mapOf("" to listOf(RemoteFile("file.txt", "file.txt", false, 3, 2_000)))
+        )
+        val destination = MemoryProvider(
+            entries = mapOf("" to listOf(
+                RemoteFile("file.txt", "file.txt", false, 3, 1_000, modifiedTimeHasTimeOfDay = false)
+            ))
+        )
+        var warning = ""
+        val progress = object : SyncEngine.Progress {
+            override fun update(message: String, done: Int, total: Int) = Unit
+            override fun warning(message: String) { warning = message }
+        }
+
+        engine(
+            source, destination, syncMode = SyncMode.BACKUP,
+            conflictRule = ConflictRule.LOCAL_WINS, versionExistingFiles = false
+        ).run(emptyList(), progress)
+
+        assertTrue("The destination should be overwritten", destination.uploadedPaths.contains("file.txt"))
+        assertTrue("Versioning is disabled, so the destination should not be renamed", destination.renamedPaths.isEmpty())
+        assertTrue("The incomplete timestamp should still be surfaced", warning.contains("without a time"))
     }
 
     @Test

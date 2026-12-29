@@ -11,6 +11,7 @@ import com.opensync.foldersync.files.Clipboard
 import com.opensync.foldersync.files.SharedClipboard
 import com.opensync.foldersync.files.DEFAULT_LOCAL_DIR
 import com.opensync.foldersync.files.ExplorerLocation
+import com.opensync.foldersync.files.ExplorerRepository
 import com.opensync.foldersync.gallery.Album
 import com.opensync.foldersync.gallery.AlbumSort
 import com.opensync.foldersync.gallery.GalleryRepository
@@ -532,6 +533,13 @@ class GalleryViewModel : ViewModel() {
 
     /** Provides the materialize result required by the gallery view model component. */
     suspend fun materialize(item: MediaItem): File = repo.materialize(item)
+
+    /** Reserves an internal cache file for a remote video, or null when it is already local. */
+    suspend fun preparePlayback(item: MediaItem) = repo.preparePlayback(item)
+
+    /** Downloads a remote video into the reserved playback cache. */
+    suspend fun downloadPlayback(item: MediaItem, cache: ExplorerRepository.PlaybackCache) =
+        repo.downloadPlayback(item, cache)
 
     /**
      * The account file behind [item] when [file] is our download of it, so the editor saves back to

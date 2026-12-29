@@ -52,6 +52,8 @@ object SettingsBackup {
                     .put("updateRepo", prefs.updateRepo)
                     .put("notesDir", prefs.notesDir)
                     .put("backupEmailEnabled", prefs.backupEmailEnabled)
+                    .put("backupEmailDailyLimitEnabled", prefs.backupEmailDailyLimitEnabled)
+                    .put("conciseDiagnosticLogging", prefs.conciseDiagnosticLogging)
                     .put("backupEmailRecipient", prefs.backupEmailRecipient)
                     .put("backupSmtpHost", prefs.backupSmtpHost)
                     .put("backupSmtpPort", prefs.backupSmtpPort)
@@ -127,6 +129,12 @@ object SettingsBackup {
             p.optString("updateRepo").takeIf { it.isNotBlank() }?.let { prefs.updateRepo = it }
             p.optString("notesDir").takeIf { it.isNotBlank() }?.let { prefs.notesDir = it }
             if (p.has("backupEmailEnabled")) prefs.backupEmailEnabled = p.optBoolean("backupEmailEnabled")
+            if (p.has("backupEmailDailyLimitEnabled")) {
+                prefs.backupEmailDailyLimitEnabled = p.optBoolean("backupEmailDailyLimitEnabled", true)
+            }
+            if (p.has("conciseDiagnosticLogging")) {
+                prefs.conciseDiagnosticLogging = p.optBoolean("conciseDiagnosticLogging")
+            }
             if (p.has("backupEmailRecipient")) prefs.backupEmailRecipient = p.optString("backupEmailRecipient")
             if (p.has("backupSmtpHost")) prefs.backupSmtpHost = p.optString("backupSmtpHost")
             if (p.has("backupSmtpPort")) prefs.backupSmtpPort = p.optString("backupSmtpPort", "587")

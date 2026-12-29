@@ -26,8 +26,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.MergeType
-import androidx.compose.material.icons.filled.RotateRight
+import androidx.compose.material.icons.automirrored.filled.MergeType
+import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -151,7 +151,7 @@ fun PdfPageOrganizerScreen(onBack: () -> Unit, onSaved: (String) -> Unit) {
                 },
                 actions = {
                     IconButton(onClick = { mergeLauncher.launch(arrayOf("application/pdf")) }) {
-                        Icon(Icons.Filled.MergeType, contentDescription = stringResource(R.string.pdf_merge_another))
+                        Icon(Icons.AutoMirrored.Filled.MergeType, contentDescription = stringResource(R.string.pdf_merge_another))
                     }
                     IconButton(onClick = { save() }, enabled = !busy) {
                         Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.save))
@@ -261,7 +261,7 @@ private fun PageRow(
                 }
             }
             IconButton(onClick = onRotate) {
-                Icon(Icons.Filled.RotateRight, contentDescription = stringResource(R.string.pdf_rotate))
+                Icon(Icons.AutoMirrored.Filled.RotateRight, contentDescription = stringResource(R.string.pdf_rotate))
             }
             IconButton(onClick = onDelete) {
                 Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.pdf_delete_page))

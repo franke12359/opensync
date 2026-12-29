@@ -9,7 +9,9 @@ import androidx.core.app.NotificationCompat
 /** Notification channel + sync-progress notification builder. */
 object Notifications {
     const val CHANNEL_SYNC = "sync"
+    const val CHANNEL_SYNC_WARNING = "sync_warning"
     const val PROGRESS_ID_BASE = 1000
+    const val WARNING_ID_BASE = 100_000
 
     /** Creates channels from the supplied inputs. */
     fun createChannels(context: Context) {
@@ -23,6 +25,15 @@ object Notifications {
             setShowBadge(false)
         }
         mgr.createNotificationChannel(channel)
+        val warningChannel = NotificationChannel(
+            CHANNEL_SYNC_WARNING,
+            context.getString(R.string.sync_warning_channel_name),
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = context.getString(R.string.sync_warning_channel_desc)
+            setShowBadge(false)
+        }
+        mgr.createNotificationChannel(warningChannel)
     }
 
     /** Provides the progress result required by the notifications component. */
@@ -43,4 +54,16 @@ object Notifications {
             .setProgress(if (indeterminate) 0 else max, if (indeterminate) 0 else current, indeterminate)
             .build()
     }
+
+    /** Creates a short-lived alert for a sync issue that needs the user's attention. */
+    fun warning(context: Context, message: String): Notification =
+        NotificationCompat.Builder(context, CHANNEL_SYNC_WARNING)
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setContentTitle(context.getString(R.string.sync_warning_title))
+            .setContentText(message)
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setTimeoutAfter(3_000L)
+            .build()
 }

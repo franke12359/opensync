@@ -9,6 +9,7 @@ import com.opensync.foldersync.files.Clipboard
 import com.opensync.foldersync.files.DEFAULT_LOCAL_DIR
 import com.opensync.foldersync.files.ExplorerLocation
 import com.opensync.foldersync.files.ExplorerRepository
+import com.opensync.foldersync.gallery.isVideoName
 import com.opensync.foldersync.files.OpenedFile
 import com.opensync.foldersync.files.ShareInbox
 import com.opensync.foldersync.files.SharedClipboard
@@ -18,6 +19,7 @@ import com.opensync.foldersync.files.SortBy
 import com.opensync.foldersync.provider.RemoteFile
 import com.opensync.foldersync.share.ShareBundle
 import com.opensync.foldersync.share.ShareUtil
+import com.opensync.foldersync.update.AppPrefs
 import com.opensync.foldersync.vault.VaultManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -54,11 +56,12 @@ class ExplorerViewModel : ViewModel() {
 
     private val repo = ExplorerRepository(Graph.appContext)
     private val db = Graph.database
+    private val prefs = AppPrefs(Graph.appContext)
 
     val accounts = db.accountDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _state = MutableStateFlow(ExplorerUiState())
+    private val _state = MutableStateFlow(ExplorerUiState(showHidden = prefs.showHiddenFiles))
     val state = _state.asStateFlow()
 
     private var raw: List<RemoteFile> = emptyList()
@@ -192,8 +195,27 @@ class ExplorerViewModel : ViewModel() {
             viewModelScope.launch {
                 try {
                     val remote = _state.value.location as? ExplorerLocation.Remote
-                    val file = repo.materialize(item)
-                    _openFile.send(OpenedFile(file, remote?.accountId, remote?.let { item.relPath }))
+                    if (remote != null && (
+                            isVideoName(item.name) ||
+                                item.name.substringAfterLast('.', "").lowercase() in setOf("ts", "flv", "wmv", "mpeg", "mpg")
+                            )
+                    ) {
+                        val cache = repo.preparePlayback(item)
+                        _openFile.send(
+                            OpenedFile(cache.file, remote.accountId, item.relPath, cache.downloadMarker, cache.expectedSize)
+                        )
+                        try {
+                            repo.downloadPlayback(item, cache)
+                        } catch (e: Exception) {
+                            cache.file.delete()
+                            throw e
+                        } finally {
+                            cache.downloadMarker.delete()
+                        }
+                    } else {
+                        val file = repo.materialize(item)
+                        _openFile.send(OpenedFile(file, remote?.accountId, remote?.let { item.relPath }))
+                    }
                 } catch (e: Exception) {
                     _state.update { it.copy(error = e.message ?: Graph.appContext.getString(R.string.cannot_open_file)) }
                 }
@@ -222,9 +244,13 @@ class ExplorerViewModel : ViewModel() {
     }
 
     /** Toggles whether hidden is enabled and updates dependent state. */
-    fun toggleHidden() = _state.update {
-        val next = it.copy(showHidden = !it.showHidden)
-        next.copy(entries = display(next))
+    fun toggleHidden() {
+        val showHidden = !_state.value.showHidden
+        prefs.showHiddenFiles = showHidden
+        _state.update {
+            val next = it.copy(showHidden = showHidden)
+            next.copy(entries = display(next))
+        }
     }
 
     /** Creates a folder in the current context. */

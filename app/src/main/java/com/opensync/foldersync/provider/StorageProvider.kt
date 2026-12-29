@@ -12,7 +12,9 @@ data class RemoteFile(
     val name: String,
     val isDirectory: Boolean,
     val size: Long,
-    val modifiedTime: Long
+    val modifiedTime: Long,
+    val modifiedTimeHasTimeOfDay: Boolean = true,
+    val timestampDiagnostic: String? = null
 )
 
 /**
@@ -20,6 +22,9 @@ data class RemoteFile(
  * a background dispatcher by the sync engine, so methods may block on network/disk I/O.
  */
 interface StorageProvider : Closeable {
+    /** Stable identity of a destination directory, shared by providers targeting the same storage. */
+    fun coordinationLocation(relDir: String): String? = null
+
     /** Establish the connection / validate the root. */
     fun connect()
 

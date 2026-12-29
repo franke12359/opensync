@@ -3,6 +3,9 @@
     <string name="app_name">OpenSync</string>
     <string name="sync_channel_name">Synkronisering</string>
     <string name="sync_channel_desc">Viser status, mens mapper synkroniseres.</string>
+    <string name="sync_warning_channel_name">Synkroniseringsadvarsler</string>
+    <string name="sync_warning_channel_desc">Kortvarige advarsler om problemer, der kan påvirke synkroniseringen.</string>
+    <string name="sync_warning_title">Synkroniseringsadvarsel</string>
 
     <string name="menu">Menu</string>
     <string name="browse">Gennemse</string>
@@ -34,10 +37,48 @@
     <string name="show_sync_notifications">Vis meddelelser om synkroniseringsstatus</string>
     <string name="enable">Aktivér</string>
     <string name="sync_all_pairs_now">Synkroniser alle mappepar nu</string>
-    <string name="reapply_background_schedules">Anvend baggrundsplaner igen</string>
+    <string name="folder_pair_schedules">Tidsplaner</string>
+    <string name="no_folder_pair_schedules">Der er ikke konfigureret nogen mappepar.</string>
+    <string name="folder_pair_schedule_status">%1$s • %2$s</string>
+    <string name="activate_schedules">Genregistrer tidsplaner</string>
+    <string name="system_scheduled_syncs">Planlagte synkroniseringsopgaver i systemet</string>
+    <string name="system_scheduled_syncs_loading">Kontrollerer systemets synkroniseringsopgaver…</string>
+    <string name="system_scheduled_syncs_error">Kunne ikke hente planlagte synkroniseringsopgaver fra systemet.</string>
+    <string name="system_scheduled_syncs_empty">Der er ingen aktive planlagte synkroniseringsopgaver i systemet.</string>
+    <string name="system_scheduled_syncs_timing_note">Tidspunkterne er WorkManagers estimater for næste mulige kørsel; Android kan forsinke opgaver på grund af betingelser eller begrænsninger i baggrunden.</string>
+    <string name="system_scheduled_sync_entry">%1$s • %2$s</string>
+    <string name="system_scheduled_sync_next_run">Næste mulige kørsel: %1$s</string>
+    <string name="system_scheduled_sync_next_run_unknown">Tidspunktet for næste kørsel er ikke tilgængeligt</string>
+    <string name="system_scheduled_sync_unknown_pair">Ukendt mappepar (id %1$d)</string>
+    <string name="system_schedule_registered">Registreret i systemet</string>
+    <string name="system_schedule_missing">Mangler i systemet</string>
+    <string name="system_schedule_unexpected">Systemopgave uden en tilsvarende app-tidsplan</string>
+    <string name="system_schedule_not_expected">Ingen automatisk tidsplan konfigureret</string>
+    <string name="system_schedule_checking">Kontrollerer systemregistrering…</string>
+    <string name="system_schedule_check_failed">Systemregistreringen kunne ikke kontrolleres</string>
+    <string name="system_schedule_state_enqueued">I kø</string>
+    <string name="system_schedule_state_running">Kører</string>
+    <string name="system_schedule_state_blocked">Blokeret</string>
+    <string name="system_schedules_all_registered">Alle automatiske tidsplaner er registreret i systemet.</string>
+    <string name="system_schedules_missing">Mindst én automatisk tidsplan mangler i systemet.</string>
     <string name="backup_email_smtp">E-mail til sikkerhedskopier (SMTP)</string>
-    <string name="backup_email_description">Når en sikkerhedskopiering er færdig, sender OpenSync den detaljerede rapport via TLS-beskyttet SMTP. Der forsøges højst én afsendelse pr. lokal kalenderdag. Rapporten indeholder filnavne og overførselsresultater.</string>
-    <string name="send_reports_after_backup">Send rapporter efter sikkerhedskopiering</string>
+    <string name="backup_email_description">Når en sikkerhedskopiering er færdig, sender OpenSync diagnoseloggen via TLS-beskyttet SMTP. I detaljeret tilstand sendes loggen også, hvis en timerhændelse ikke starter en synkronisering. Når begrænsningen er aktiveret, sendes højst én planlagt rapport efter en vellykket synkronisering pr. lokal kalenderdag; manuelle synkroniseringer og fejlrapporter er ikke begrænset.</string>
+    <string name="diagnostic_log_title">Diagnoselog</string>
+    <string name="diagnostic_log_button">Diagnoselog</string>
+    <string name="diagnostic_log_empty">Diagnoseloggen er tom.</string>
+    <string name="diagnostic_log_copy">Kopiér</string>
+    <string name="diagnostic_log_email">Send via e-mail</string>
+    <string name="diagnostic_log_clear">Ryd log</string>
+    <string name="diagnostic_log_copied">Diagnoseloggen er kopieret til udklipsholderen.</string>
+    <string name="diagnostic_log_cleared">Diagnoseloggen er ryddet.</string>
+    <string name="diagnostic_log_email_subject">OpenSync diagnoselog</string>
+    <string name="diagnostic_log_email_sent">Diagnoseloggen er sendt via e-mail.</string>
+    <string name="diagnostic_log_email_failed">Diagnoseloggen kunne ikke sendes: %1$s</string>
+    <string name="concise_diagnostic_logging">Kortfattet logføring</string>
+    <string name="concise_diagnostic_logging_description">Log og send kun modulets resultatoversigter; slå fra for detaljer om hvert behandlingstrin.</string>
+    <string name="send_reports_after_backup">Send synkroniseringsrapporter og timerdiagnostik</string>
+    <string name="limit_backup_emails_daily">Begræns planlagte rapporter til én om dagen</string>
+    <string name="limit_backup_emails_daily_description">Slå begrænsningen fra for at sende en rapport efter hver planlagt, vellykket synkronisering.</string>
     <string name="recipient_email">Modtagerens e-mail</string>
     <string name="smtp_server">SMTP-server</string>
     <string name="smtp_port">SMTP-port</string>
@@ -49,6 +90,12 @@
     <string name="use_implicit_tls">Brug implicit TLS</string>
     <string name="typically_port_465">Typisk port 465</string>
     <string name="require_starttls_port_587">Kræv STARTTLS; typisk port 587</string>
+    <string name="save_and_test_backup_email">Gem indstillinger og send test-e-mail</string>
+    <string name="backup_email_test_subject">OpenSync-test-e-mail</string>
+    <string name="backup_email_test_body">Dette er en test-e-mail af indstillingerne for e-mail til sikkerhedskopier.</string>
+    <string name="backup_email_test_about">Om-oplysninger:</string>
+    <string name="backup_email_test_sent">Indstillinger gemt, og test-e-mail sendt.</string>
+    <string name="backup_email_test_failed">Indstillinger gemt, men test-e-mailen kunne ikke sendes: %1$s</string>
     <string name="move_to_new_phone">Flyt til en ny telefon</string>
     <string name="move_settings_description">Gem dine konti (med adgangskoder), mappepar og appindstillinger i en fil, der er beskyttet med en adgangssætning, og indlæs den derefter på den nye telefon. Indlæsning føjer til det eksisterende — intet slettes. Den sikre boks og synkroniseringshistorikken medtages ikke.</string>
     <string name="save_settings_to_file">Gem indstillinger i en fil</string>
@@ -68,23 +115,24 @@
     <string name="check_for_updates">Søg efter opdateringer</string>
     <string name="download_install">Download og installer %1$s</string>
     <string name="about">Om</string>
-    <string name="app_description">En gratis, reklamefri filhåndtering, galleri- og mappesynkroniseringsapp. Lokal, SMB (Windows), FTP, SFTP og WebDAV.</string>
+    <string name="readme_load_error">README-filen kunne ikke indlæses.</string>
+    <string name="about_architecture_document">Arkitekturdokument</string>
+    <string name="about_sync_document">Synkroniseringsforløb</string>
+    <string name="about_security_document">Sikkerhed</string>
+    <string name="about_agent_guidelines_document">Retningslinjer for kodeagenter</string>
+    <string name="about_release_document">Udgivelsesvejledning</string>
+    <string name="about_document_load_error">Dokumentet kunne ikke indlæses.</string>
     <string name="copyright">Ophavsret</string>
     <string name="privacy">Privatliv</string>
     <string name="copyright_dialog_title">Ophavsret</string>
-    <string name="copyright_dialog_text">Ophavsret © 2026 OpenSync-bidragydere.
-
-Tredjepartskomponenter er fortsat underlagt vilkårene fra deres respektive rettighedshavere.</string>
+    <string name="copyright_dialog_text">Ophavsret © 2026\nMichael Franke og\nOpenSync-bidragydere.\n\n
+        Tredjepartskomponenter er fortsat underlagt vilkårene fra deres respektive rettighedshavere.</string>
     <string name="privacy_dialog_title">Privatliv</string>
     <string name="privacy_dialog_text">OpenSync er udviklet til lokal filhåndtering og synkronisering. Appen indeholder ingen reklame- eller analysetjenester.
 
 Dine data forbliver på enheden, medmindre du konfigurerer en onlinekonto, starter en synkronisering, bruger cloud-login eller aktiverer søgning efter opdateringer. Ved disse handlinger modtager det valgte lager eller den valgte udbyder de oplysninger, der er nødvendige for at udføre dem, f.eks. forbindelsesoplysninger, filnavne og filindhold.
 
-Hvis funktionen er aktiveret, sendes en færdig sikkerhedskopieringsrapport (inklusive filnavne og overførselsresultater) til den konfigurerede e-mailmodtager via den konfigurerede TLS-beskyttede SMTP-server, højst én gang pr. lokal kalenderdag.
-
-Den valgfrie opdateringskontrol kontakter kun GitHub, når et opdateringsarkiv er konfigureret. Automatiske kontroller udføres højst én gang om dagen, mens appens proces er aktiv; downloads starter først, når du vælger at installere en opdatering.
-
-Kontooplysninger gemmes krypteret med Android Keystore. OpenSync bruger de tilladelser, du giver, til at få adgang til filer og levere appens funktioner.</string>
+Hvis funktionen er aktiveret, kan diagnoseloggen, som kan indeholde filnavne, stier og serveroplysninger, sendes til den konfigurerede e-mailmodtager via den konfigurerede TLS-beskyttede SMTP-server. I detaljeret tilstand kan timerhændelser uden startet synkronisering også sende loggen. Med kortfattet logføring indeholder den kun resultatoversigter. Når dagsbegrænsningen er aktiveret, begrænses planlagte rapporter efter vellykket synkronisering til én pr. lokal kalenderdag.</string>
     <string name="close">Luk</string>
     <string name="protect_backup">Beskyt sikkerhedskopien</string>
     <string name="backup_encryption_explanation">Filen indeholder dine kontoadgangskoder og er derfor krypteret. Du skal bruge denne adgangssætning for at indlæse den — den kan ikke gendannes.</string>
@@ -137,7 +185,7 @@ Tryk på + for at oprette din første synkronisering.</string>
     <string name="sync_condition_storage_permission">Adgang til alle filer er ikke givet. Mapper på delt lager er muligvis utilgængelige; giv adgang i Android-indstillingerne.</string>
     <string name="sync_condition_invalid_interval">Gentagelsesintervallet er ugyldigt, så der er ikke planlagt automatisk arbejde. Vælg mindst 15 minutter.</string>
     <string name="sync_condition_network_required">Planlagt arbejde kræver en netværksforbindelse, før det kan starte.</string>
-    <string name="sync_condition_unmetered_required">Parrets indstillinger kræver et netværk uden forbrugsafregning (typisk Wi-Fi) til planlagt arbejde.</string>
+    <string name="sync_condition_lan_wifi_required">Planlagt arbejde kræver en forbindelse uden datatakst, typisk LAN/Wi-Fi, og bruger normalt ikke mobildata.</string>
     <string name="sync_condition_charging_required">Dette par er indstillet til kun at køre, mens enheden oplades.</string>
     <string name="sync_condition_no_scheduled_days">Der er ikke valgt en gyldig ugedag for den daglige tidsplan, så der kan ikke planlægges en kørsel.</string>
     <string name="sync_condition_scheduled">Der kører ingen synkronisering nu. Automatisk arbejde følger tidsplanen ovenfor; Android kan udsætte det på grund af uopfyldte betingelser, batterioptimering eller baggrundsbegrænsninger.</string>
@@ -147,17 +195,21 @@ Tryk på + for at oprette din første synkronisering.</string>
     <string name="on">Til</string>
     <string name="off">Fra</string>
     <string name="sync_now">Synkroniser nu</string>
+    <string name="start_immediately">Start straks</string>
     <string name="syncing_ellipsis">Synkroniserer…</string>
     <string name="current_file_percent">%1$d %% af aktuel fil</string>
     <string name="files_count">%1$d / %2$d filer</string>
     <string name="sync_total_files">Filer i alt: %1$d</string>
+    <string name="sync_checked_files">Kontrollerede filer: %1$d</string>
     <string name="sync_completed_files">Allerede synkroniseret: %1$d</string>
+    <string name="sync_transferred_size">Overført indtil nu: %1$s</string>
     <string name="sync_remaining_files">Mangler at blive synkroniseret: %1$d</string>
     <string name="every_minutes">Hvert %1$d. minut</string>
     <string name="daily_at">Dagligt kl. %1$s%2$s</string>
     <string name="manual">Manuelt</string>
     <string name="local_target">Lokal: %1$s</string>
     <string name="remote_target">Fjern: %1$s</string>
+    <string name="remote_target_account">Fjern: %1$s · %2$s</string>
     <string name="unnamed">(uden navn)</string>
     <string name="sync_cancel">Annuller</string>
 
@@ -196,7 +248,11 @@ Tilføj en FTP-, SFTP- eller WebDAV-server.</string>
 
     <string name="sync_log_title">Synkroniseringslog</string>
     <string name="clear_log">Ryd log</string>
-    <string name="no_sync_runs">Der er ingen synkroniseringer endnu.</string>
+    <string name="no_sync_runs">Ingen logfiler er gemt.</string>
+    <string name="sync_log_metadata">%1$s • Udløser: %2$s</string>
+    <string name="sync_trigger_manual">Manuelt</string>
+    <string name="sync_trigger_scheduled">Planlagt</string>
+    <string name="sync_trigger_unknown">Ukendt</string>
     <string name="copied_deleted_bytes">%1$d kopieret • %2$d slettet • %3$s</string>
     <string name="copied_files">%1$d kopieret</string>
     <string name="deleted_files">%1$d slettet</string>
@@ -210,6 +266,19 @@ Tilføj en FTP-, SFTP- eller WebDAV-server.</string>
     <string name="save">Gem</string>
     <string name="name">Navn</string>
     <string name="local_folder">Lokal mappe</string>
+    <string name="add_source_folder">Tilføj kildemappe</string>
+    <string name="remove_source_folder">Fjern kildemappe</string>
+    <string name="source_folder_path">Mappesti</string>
+    <string name="add_source_folder_confirm">Tilføj</string>
+    <string name="source_folder_camera">Kamera</string>
+    <string name="source_folder_threema">Threema</string>
+    <string name="source_folder_instagram">Instagram</string>
+    <string name="source_folder_pictures">Billeder</string>
+    <string name="source_folder_downloads">Downloads</string>
+    <string name="source_folder_documents">Dokumenter</string>
+    <string name="source_folder_whatsapp">WhatsApp-medier</string>
+    <string name="source_folder_signal">Signal</string>
+    <string name="source_folder_telegram">Telegram</string>
     <string name="remote_target_label">Fjernmål</string>
     <string name="local_device_folder">Mappe på enheden</string>
     <string name="add_cloud_remote_account">Tilføj cloud- / fjernkonto</string>
@@ -226,11 +295,11 @@ Tilføj en FTP-, SFTP- eller WebDAV-server.</string>
     <string name="include_subfolders">Medtag undermapper</string>
     <string name="propagate_deletions_both">Synkroniser sletninger i begge retninger</string>
     <string name="propagate_deletions_orphans">Synkroniser sletninger (slet forældreløse filer)</string>
-    <string name="only_wifi">Kun via Wi-Fi</string>
     <string name="only_charging">Kun under opladning</string>
+    <string name="lan_wifi">Ikke via mobildata, kun LAN/Wi-Fi</string>
     <string name="enabled">Aktiveret</string>
-    <string name="include_patterns">Medtag mønstre (f.eks. *.jpg, *.png)</string>
-    <string name="exclude_patterns">Udelad mønstre (f.eks. *.tmp, .DS_Store)</string>
+    <string name="include_patterns">Whitelist-mønstre (f.eks. *.jpg, *.png)</string>
+    <string name="exclude_patterns">Blacklist-mønstre (f.eks. *.tmp, .DS_Store)</string>
     <string name="schedule">Tidsplan</string>
     <string name="runs_only_sync_tap">Kører kun, når du trykker på Synkroniser.</string>
     <string name="every_n_minutes">Hvert N. minut (mindst 15)</string>
@@ -271,6 +340,8 @@ Tilføj en FTP-, SFTP- eller WebDAV-server.</string>
     <string name="smb_root_folder_help">Vælg en delt mappe eller mappe som kontoens rod. Forbindelsestesten kontrollerer denne sti.</string>
     <string name="smb_select_root">Vælg SMB-rodmappe</string>
     <string name="smb_server_shares">Serverens delte mapper</string>
+    <string name="ftp_select_root">Vælg FTP-basismappe</string>
+    <string name="ftp_server_root">FTP-serverens rodmappe</string>
     <string name="bucket_name">Bucket-navn</string>
     <string name="dropbox_base_folder">Basismappe i Dropbox (tom = appens rodmappe)</string>
     <string name="onedrive_base_folder">Basismappe i OneDrive (tom = rodmappe)</string>
@@ -311,6 +382,7 @@ Tilføj en FTP-, SFTP- eller WebDAV-server.</string>
     <string name="create">Opret</string>
     <string name="rename">Omdøb</string>
     <string name="delete_items_confirm">Slet %1$d elementer?</string>
+    <string name="delete_items_list_label">Disse filer og mapper slettes:</string>
     <string name="cannot_undo">Dette kan ikke fortrydes.</string>
     <string name="move_to_vault_confirm">Flyt til den sikre boks?</string>
     <string name="vault_move_confirmation">%1$d elementer krypteres i den sikre boks og fjernes herfra. (Mapper springes over.)</string>
@@ -423,6 +495,10 @@ Tryk på + for at flytte filer ind.</string>
     <string name="gallery_open_media_failed">Kunne ikke åbne denne %1$s</string>
     <string name="gallery_delete_media_confirm">Slet denne %1$s?</string>
     <string name="gallery_move_media_description">Denne %1$s krypteres i den sikre boks og fjernes herfra.</string>
+    <string name="media_viewer_info_title">EXIF- / IPTC-oplysninger</string>
+    <string name="media_viewer_metadata_loading">Læser metadata…</string>
+    <string name="media_viewer_no_metadata">Ingen EXIF- eller IPTC-metadata fundet.</string>
+    <string name="media_viewer_invalid_name">Indtast et gyldigt filnavn uden mappeseparatorer.</string>
     <string name="gallery_only_media_share">Kun billeder og videoer kan deles — mapper springes over</string>
     <string name="gallery_saving_picture">Gemmer billede…</string>
     <string name="gallery_capture_save_error">Kunne ikke gemme billedet: %1$s</string>

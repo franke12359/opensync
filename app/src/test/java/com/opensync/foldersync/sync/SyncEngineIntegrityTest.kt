@@ -42,6 +42,52 @@ class SyncEngineIntegrityTest {
 
         assertArrayEquals(bytes, destination.contents["document.txt"])
         assertEquals(1, result.filesCopied)
+        assertEquals(listOf("document.txt"), result.destinationSnapshot?.map { it.relPath })
+        assertEquals(1_000L, result.destinationSnapshot?.single()?.modifiedTime)
+    }
+
+    @Test
+    fun cachedDestinationMetadataAvoidsASecondDestinationScan() {
+        val bytes = "already copied".toByteArray()
+        val source = MemoryProvider(mapOf("document.txt" to bytes))
+        val destination = MemoryProvider(mapOf("document.txt" to bytes))
+        val pair = FolderPair(name = "backup-cache", localFolder = "source", syncMode = SyncMode.BACKUP)
+
+        val result = SyncEngine(
+            source,
+            destination,
+            pair,
+            File(System.getProperty("java.io.tmpdir") ?: ".")
+        ).run(
+            prevState = emptyList(),
+            progress = null,
+            cachedDestination = listOf(RemoteFile("document.txt", "document.txt", false, bytes.size.toLong(), 1_000L))
+        )
+
+        assertEquals(1, source.listDirCalls)
+        assertEquals(0, destination.listDirCalls)
+        assertEquals(1, result.filesChecked)
+        assertEquals(0, result.filesCopied)
+        assertEquals("document.txt", result.destinationSnapshot?.single()?.relPath)
+    }
+
+    @Test
+    fun recordsFilesScannedAcrossBothFolders() {
+        val source = MemoryProvider(mapOf("local-a.txt" to byteArrayOf(1), "local-b.txt" to byteArrayOf(2)))
+        val destination = MemoryProvider(mapOf("remote.txt" to byteArrayOf(3)))
+        val scannedCounts = mutableListOf<Int>()
+        val progress = object : SyncEngine.Progress {
+            override fun update(message: String, done: Int, total: Int) = Unit
+
+            override fun filesScanned(count: Int) {
+                scannedCounts += count
+            }
+        }
+
+        val result = engine(source, destination).run(emptyList(), progress)
+
+        assertEquals(3, result.filesChecked)
+        assertEquals(listOf(3), scannedCounts)
     }
 
     @Test
@@ -90,7 +136,7 @@ class SyncEngineIntegrityTest {
 
         assertTrue(updates.contains(Triple("", 1, 2)))
         assertTrue(currentFileUpdates.any { (message, done, total) ->
-            message == "↑ copy.txt" && done == 1 && total == 2
+            message == "↑ copy.txt → copy.txt" && done == 1 && total == 2
         })
         assertTrue(updates.contains(Triple("", 2, 2)))
     }
@@ -115,7 +161,7 @@ class SyncEngineIntegrityTest {
 
         engine(source, destination).run(emptyList(), progress)
 
-        assertEquals(listOf("↑ small.txt", "↑ large.txt"), transferOrder)
+        assertEquals(listOf("↑ small.txt → small.txt", "↑ large.txt → large.txt"), transferOrder)
     }
 
     @Test
@@ -139,7 +185,10 @@ class SyncEngineIntegrityTest {
 
         sync.run(emptyList(), progress)
 
-        assertEquals(listOf("↓ small-remote.txt", "↑ large-local.txt"), transferOrder)
+        assertEquals(
+            listOf("↓ small-remote.txt → small-remote.txt", "↑ large-local.txt → large-local.txt"),
+            transferOrder
+        )
     }
 
     @Test
@@ -203,15 +252,20 @@ class SyncEngineIntegrityTest {
         private val modifiedTime: Long = 1_000L
     ) : StorageProvider {
         val contents = initialContents.toMutableMap()
+        var listDirCalls = 0
+            private set
 
         override fun connect() = Unit
 
-        override fun listDir(relDir: String): List<RemoteFile> = if (relDir.isEmpty()) {
-            contents.map { (path, data) ->
-                RemoteFile(path, path, false, data.size.toLong(), modifiedTime)
+        override fun listDir(relDir: String): List<RemoteFile> {
+            listDirCalls++
+            return if (relDir.isEmpty()) {
+                contents.map { (path, data) ->
+                    RemoteFile(path, path, false, data.size.toLong(), modifiedTime)
+                }
+            } else {
+                emptyList()
             }
-        } else {
-            emptyList()
         }
 
         override fun stat(relPath: String): RemoteFile? = contents[relPath]?.let { data ->

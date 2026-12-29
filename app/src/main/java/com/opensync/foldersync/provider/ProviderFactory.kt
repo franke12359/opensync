@@ -15,10 +15,14 @@ object ProviderFactory {
      * @param account the remote target
      * @param subPath the folder (relative to the account's base path / URL) to sync against
      */
-    fun forAccount(account: Account, subPath: String): StorageProvider {
+    fun forAccount(
+        account: Account,
+        subPath: String,
+        onFtpActivity: ((String) -> Unit)? = null
+    ): StorageProvider {
         val password = CryptoManager.decrypt(account.passwordEnc)
         val port = if (account.port > 0) account.port else account.defaultPort()
-        return when (account.type) {
+        val provider = when (account.type) {
             AccountType.LOCAL ->
                 LocalProvider(PathUtil.join(account.basePath, subPath))
 
@@ -27,7 +31,8 @@ object ProviderFactory {
                     host = account.host, port = port, username = account.username,
                     password = password, rootPath = PathUtil.join(account.basePath, subPath),
                     useTls = false, passiveMode = account.passiveMode,
-                    allowSelfSigned = account.allowSelfSigned
+                    allowSelfSigned = account.allowSelfSigned,
+                    onActivityLog = onFtpActivity ?: {}
                 )
 
             AccountType.FTPS ->
@@ -35,7 +40,8 @@ object ProviderFactory {
                     host = account.host, port = port, username = account.username,
                     password = password, rootPath = PathUtil.join(account.basePath, subPath),
                     useTls = true, passiveMode = account.passiveMode,
-                    allowSelfSigned = account.allowSelfSigned
+                    allowSelfSigned = account.allowSelfSigned,
+                    onActivityLog = onFtpActivity ?: {}
                 )
 
             AccountType.SFTP ->
@@ -95,6 +101,11 @@ object ProviderFactory {
                     }
                 )
         }
+        return if (account.type == AccountType.LOCAL) provider else CoordinatedStorageProvider(
+            delegate = provider,
+            namespace = account.id.toString(),
+            rootPath = PathUtil.join(account.basePath, subPath)
+        )
     }
 
     /** Provides the ensure scheme result required by the provider factory component. */

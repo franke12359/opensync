@@ -21,9 +21,9 @@ class FolderSyncApp : Application(), Configuration.Provider, ImageLoaderFactory 
         Graph.init(this)
         Notifications.createChannels(this)
         PDFBoxResourceLoader.init(this)
-        // Refresh WorkManager schedules (recomputes next daily runs after reboot/reinstall).
+        // Ensure schedules exist without replacing already queued daily runs.
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            runCatching { Graph.syncManager.rescheduleAll() }
+            runCatching { Graph.syncManager.rescheduleAll(preserveExistingDaily = true) }
             runCatching { com.opensync.foldersync.widget.NotesSyncWorker.reschedule(this@FolderSyncApp) }
         }
     }

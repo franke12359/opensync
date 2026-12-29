@@ -49,6 +49,7 @@ class SingleNoteWidgetProvider : AppWidgetProvider() {
         }
 
         /** Renders the content using the supplied state. */
+        @Suppress("DEPRECATION")
         fun render(context: Context, manager: AppWidgetManager, id: Int) {
             val views = RemoteViews(context.packageName, R.layout.widget_single_note)
             val path = AppPrefs(context).singleNoteWidgetPath(id)

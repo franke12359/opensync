@@ -24,7 +24,9 @@ data class SyncLog(
     val message: String,
     val state: String = SYNC_LOG_STATE_COMPLETE,
     val details: String = "",
-    @ColumnInfo(defaultValue = "0") val lastActivityTime: Long = 0
+    @ColumnInfo(defaultValue = "0") val lastActivityTime: Long = 0,
+    @ColumnInfo(defaultValue = "0") val filesChecked: Int = 0,
+    @ColumnInfo(defaultValue = "'UNKNOWN'") val syncTrigger: String = SYNC_TRIGGER_UNKNOWN
 )
 
 const val SYNC_LOG_STATE_RUNNING = "RUNNING"
@@ -32,6 +34,9 @@ const val SYNC_LOG_STATE_INTERRUPTED = "INTERRUPTED"
 const val SYNC_LOG_STATE_SUCCEEDED = "SUCCEEDED"
 const val SYNC_LOG_STATE_FAILED = "FAILED"
 const val SYNC_LOG_STATE_COMPLETE = "COMPLETE"
+const val SYNC_TRIGGER_MANUAL = "MANUAL"
+const val SYNC_TRIGGER_SCHEDULED = "SCHEDULED"
+const val SYNC_TRIGGER_UNKNOWN = "UNKNOWN"
 
 @Dao
 interface SyncLogDao {
@@ -64,7 +69,7 @@ interface SyncLogDao {
     fun touchBackupSync(id: Long, activityTime: Long)
 
     /** Provides the finish backup result required by the sync log component. */
-    @Query("UPDATE sync_logs SET state = :state, endTime = :endTime, lastActivityTime = :endTime, success = :success, filesCopied = :filesCopied, filesDeleted = :filesDeleted, conflicts = :conflicts, bytesTransferred = :bytesTransferred, message = :message WHERE id = :id")
+    @Query("UPDATE sync_logs SET state = :state, endTime = :endTime, lastActivityTime = :endTime, success = :success, filesCopied = :filesCopied, filesDeleted = :filesDeleted, conflicts = :conflicts, bytesTransferred = :bytesTransferred, message = :message, filesChecked = :filesChecked, syncTrigger = :syncTrigger WHERE id = :id")
     suspend fun finishBackup(
         id: Long,
         state: String,
@@ -74,12 +79,18 @@ interface SyncLogDao {
         filesDeleted: Int,
         conflicts: Int,
         bytesTransferred: Long,
-        message: String
+        message: String,
+        filesChecked: Int,
+        syncTrigger: String
     )
 
     /** Provides the mark backup running result required by the sync log component. */
-    @Query("UPDATE sync_logs SET state = 'RUNNING', endTime = 0, lastActivityTime = :activityTime, message = 'Backup running' WHERE id = :id")
-    suspend fun markBackupRunning(id: Long, activityTime: Long)
+    @Query("UPDATE sync_logs SET state = 'RUNNING', endTime = 0, lastActivityTime = :activityTime, message = 'Backup running', filesChecked = 0, syncTrigger = :syncTrigger WHERE id = :id")
+    suspend fun markBackupRunning(id: Long, activityTime: Long, syncTrigger: String)
+
+    /** Records the number of files scanned for an in-progress backup. */
+    @Query("UPDATE sync_logs SET filesChecked = :filesChecked, lastActivityTime = :activityTime WHERE id = :id AND state = 'RUNNING'")
+    fun recordBackupScannedFiles(id: Long, filesChecked: Int, activityTime: Long)
 
     /** Provides the mark backup interrupted result required by the sync log component. */
     @Query("UPDATE sync_logs SET state = 'INTERRUPTED', endTime = :endTime, lastActivityTime = :endTime, message = :message WHERE id = :id")

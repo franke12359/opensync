@@ -2,6 +2,7 @@ package com.opensync.foldersync.files
 
 import android.content.Context
 import com.opensync.foldersync.Graph
+import com.opensync.foldersync.data.AccountType
 import com.opensync.foldersync.provider.LocalProvider
 import com.opensync.foldersync.provider.ProviderFactory
 import com.opensync.foldersync.provider.RemoteFile
@@ -19,6 +20,8 @@ import java.io.File
  * re-established if they drop.
  */
 class ExplorerRepository(private val context: Context) {
+
+    data class PlaybackCache(val file: File, val downloadMarker: File, val expectedSize: Long)
 
     private val db = Graph.database
 
@@ -45,7 +48,12 @@ class ExplorerRepository(private val context: Context) {
         is ExplorerLocation.Remote -> {
             val account = db.accountDao().getById(loc.accountId)
                 ?: throw IllegalStateException("Account not found")
-            ProviderFactory.forAccount(account, "")
+            val activityLog: ((String) -> Unit)? = if (account.type == AccountType.FTP || account.type == AccountType.FTPS) {
+                { message: String -> Graph.diagnosticLog.append("File explorer: $message") }
+            } else {
+                null
+            }
+            ProviderFactory.forAccount(account, "", onFtpActivity = activityLog)
         }
     }
 
@@ -146,6 +154,24 @@ class ExplorerRepository(private val context: Context) {
             }
         }
     }
+
+    /** Reserves an internal cache file so playback can start while a remote video is downloading. */
+    suspend fun preparePlayback(item: RemoteFile): PlaybackCache = withContext(Dispatchers.IO) {
+        val extension = item.name.substringAfterLast('.', "").take(12)
+            .filter(Char::isLetterOrDigit).ifBlank { "media" }
+        val directory = File(context.cacheDir, "open").apply { mkdirs() }
+        val file = File.createTempFile("media-", ".$extension", directory)
+        val marker = File(file.absolutePath + ".downloading")
+        if (!marker.createNewFile()) {
+            file.delete()
+            throw IllegalStateException("Could not create media download marker")
+        }
+        PlaybackCache(file, marker, item.size)
+    }
+
+    /** Downloads a remote video into the reserved playback cache. */
+    suspend fun downloadPlayback(item: RemoteFile, cache: PlaybackCache) =
+        op { it.download(item.relPath, cache.file) }
 
     /** Provides the release result required by the explorer repository component. */
     fun release() {

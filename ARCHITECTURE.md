@@ -68,21 +68,28 @@ nach einem Abbruch wiederaufgenommen wird. Ist der SMTP-Bericht aktiviert und ko
 `SyncManager` den Bericht nach Abschluss zu versenden; die Einstellung begrenzt Versuche auf einen
 pro lokalem Kalendertag.
 
+Die portable Zielnamensumwandlung für ausgehende Einweg-Synchronisierungen, das Zuordnen bereits
+normalisierter Namen im Zwei-Wege-Modus und die Koordination paralleler Sync-Aufträge sind in
+[SYNC.md](SYNC.md) im Ablauf dokumentiert. Die Beschreibung wird auch in den Einstellungen unter
+„Synchronisierungsablauf“ angezeigt.
+
 ### Namensbehandlung, Zielkonflikte und Grenzen
 
 Die portable Namensbehandlung ist eine Umwandlung des **Zielpfads**, keine Umbenennung der
-Quelldatei. Sie wird nur angewendet, wenn ein lokaler `LocalProvider` in einem ausgehenden
-Einweg-Lauf schreibt: im Backup-Modus (`BACKUP`) und bei der bisherigen Einweg-Richtung zum Ziel
-(`LEGACY` mit `TO_REMOTE`). Beim Empfang vom Remote-Speicher und im bidirektionalen Modus wird
-diese Umwandlung nicht angewendet. Verzeichnisnamen bleiben unverändert; umgewandelt wird nur der
-Dateiname am Ende des relativen Pfads. Filter werden vor der Umwandlung auf den ursprünglichen
-Dateinamen angewendet.
+Quelldatei. Sie wird bei lokalen `LocalProvider`- und `MultiLocalProvider`-Quellen in ausgehenden
+Einweg-Läufen angewendet: im Backup-Modus (`BACKUP`) und bei `LEGACY` mit Richtung `TO_REMOTE`.
+Beim Empfang vom Remote-Speicher wird sie nicht angewendet. Zwei-Wege-Läufe wenden diese
+Einweg-Abbildung ebenfalls nicht auf Transfers an, versuchen aber eine eindeutige Zuordnung eines
+bereits normalisierten Remote-Namens zum lokalen Originalpfad. Verzeichnisnamen bleiben
+unverändert; umgewandelt wird nur der Dateiname am Ende des relativen Pfads. Filter werden vor der
+Umwandlung auf den ursprünglichen Dateinamen angewendet. Details zum Match und zum Zwei-Wege-Zustand
+stehen in [SYNC.md](SYNC.md#bidirektionaler-abgleich).
 
 #### Umwandlung und Kürzung
 
 `PathUtil.portableFileName()` normalisiert zuerst auf Unicode-NFC und erzeugt nur dann einen
 anderen Zielnamen, wenn eine Ersetzung oder Kürzung erforderlich ist. Bei jeder solchen Änderung
-wird vor der Erweiterung `~` plus die ersten 16 Hex-Zeichen des SHA-256-Hashes des **unveränderten
+wird vor der Erweiterung `~` plus die ersten 4 Hex-Zeichen des SHA-256-Hashes des **unveränderten
 Quell-Dateinamens** eingefügt. So bleiben Namen, die nach der Bereinigung sonst gleich wären,
 unterscheidbar; ein bereits portabler, kurzer Name erhält keinen zusätzlichen Hash.
 
@@ -113,7 +120,7 @@ reproduzierbar auf dem vollständigen ursprünglichen Quelldateinamen, nicht auf
 normalisierten oder gekürzten Zielnamen.
 
 Beim Versionieren wird der Zeitstempel vor der Erweiterung angefügt, beispielsweise
-`Mueller_Foto~<hash> (2026-12-26_11.14.00).jpg`. Der so erzeugte einzelne Dateiname wird auf 255
+`Mueller_Foto~<hash>(2026-12-26_11.14.00).jpg`, ohne Leerzeichen vor der Klammer. Der so erzeugte einzelne Dateiname wird auf 255
 UTF-8-Bytes begrenzt; falls zusätzliche Kollisionsnummern oder eine sehr lange Erweiterung den
 verfügbaren Platz überschreiten, wird der Basisname weiter gekürzt.
 
@@ -133,8 +140,12 @@ mit einem gescannten Verzeichnis kollidiert. Betroffene Quelldateien werden in d
 vorhandenes Zielobjekt wird separat als Zielkonflikt behandelt.
 
 Bei einem vorhandenen Zieldateipfad wird zunächst anhand der Metadaten entschieden, ob überhaupt
-ein Transfer nötig ist: Größe oder ein Änderungszeit-Unterschied von mehr als zwei Sekunden
-(sofern beide Provider einen Zeitstempel liefern) gelten als Änderung. Gleiche Größe mit gleichem
+ein Transfer nötig ist. Im **Backup-Modus** gelten gleiche Größe und Zeitstempel innerhalb derselben
+Minute als unverändert; die Datei wird dann weder übertragen noch versioniert. Ein gleicher
+Kalendertag allein genügt dafür nicht: FTP-Zeitstempel können sich in Minute oder Genauigkeit
+unterscheiden, und eine abweichende Dateigröße gilt immer als Änderung. In anderen
+Einweg-Läufen gelten eine andere Größe oder ein Änderungszeit-Unterschied von mehr als zwei
+Sekunden (sofern beide Provider einen Zeitstempel liefern) als Änderung. Gleiche Größe mit gleichem
 oder unbekanntem Zeitstempel reicht daher nicht aus, um geänderte Bytes sicher zu erkennen. Die
 Konfliktregel entscheidet bei einer erkannten Änderung im Einweg-Spiegeln wie folgt:
 
@@ -163,8 +174,9 @@ diesen Fällen versioniert:
   die Konfliktregel den Transfer erlaubt; es entsteht dabei keine zusätzliche Version.
 
 Die Version wird im selben Zielverzeichnis abgelegt. Das Muster lautet
-`Basisname (yyyy-MM-dd_HH.mm.ss).Erweiterung`; der Zeitstempel enthält keine Leerzeichen und stammt aus dem Änderungsdatum der
-bisherigen **Zieldatei**, nicht aus dem Datum der Quelle oder dem Zeitpunkt des Sync-Laufs. Die
+`Basisname(yyyy-MM-dd_HH.mm.ss).Erweiterung`, ohne Leerzeichen vor der Klammer. Der Zeitstempel
+enthält keine Leerzeichen und stammt aus dem Änderungsdatum der bisherigen **Zieldatei**, nicht
+aus dem Datum der Quelle oder dem Zeitpunkt des Sync-Laufs. Die
 Formatierung verwendet die lokale Zeitzone des Geräts. Ist der so gebildete Name bereits belegt,
 werden nacheinander Zusätze wie `_1`, `_2` innerhalb der Klammern verwendet. Ist die Option
 deaktiviert, wird ein vorhandenes Ziel bei einem erlaubten Transfer direkt überschrieben;
@@ -178,12 +190,12 @@ Fallback. Scheitert diese Verschiebung, schlägt der Lauf fehl, statt unbemerkt 
 Kopie neben der Quelle zu hinterlassen. Andere Provider können ihre Rename-Operation abhängig von
 ihren jeweiligen APIs umsetzen.
 
-Im bidirektionalen Sync werden Namen nicht automatisch normalisiert oder zusammengeführt. Die
-beiden Seiten werden unter ihren tatsächlichen relativen Pfaden verglichen; eine Datei
-`Müller.txt` auf der einen und `Mueller.txt` auf der anderen Seite kann deshalb als zwei
-verschiedene Dateien behandelt und jeweils auf die andere Seite übertragen werden. Die
-Einweg-Portabilisierung ändert dabei keine Quelldatei und löst solche bereits vorhandenen
-Namensabweichungen nicht automatisch auf.
+Im bidirektionalen Sync berechnet die Engine für Kandidaten die portable Abbildung erneut und
+verwendet sie nur bei genau einem Remote-Match im selben Ordner, wenn kein unveränderter Pfad
+konkurriert. Bei eindeutiger Zuordnung bleibt der lokale Originalpfad die Zustandsidentität; gleiche
+Größe und verfügbare Zeitstempel innerhalb der Toleranz vermeiden einen erneuten Transfer. Eine
+mehrdeutige oder nicht reproduzierbare Zuordnung wird nicht zusammengeführt. Die vollständigen
+Regeln für Konflikte, Metadaten und parallele Zielverzeichnisse stehen in [SYNC.md](SYNC.md).
 
 Die Synchronisierung ist dateisystemübergreifend, daher können Metadaten wie Zeitstempel je nach
 Provider unterschiedliche Genauigkeit oder Unterstützung haben. Vor Tests mit aktivierter

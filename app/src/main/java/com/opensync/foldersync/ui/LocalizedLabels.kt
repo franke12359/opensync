@@ -5,6 +5,7 @@ import androidx.compose.ui.res.stringResource
 import com.opensync.foldersync.R
 import com.opensync.foldersync.data.AccountType
 import com.opensync.foldersync.data.ConflictRule
+import com.opensync.foldersync.data.FolderPair
 import com.opensync.foldersync.data.ScheduleMode
 import com.opensync.foldersync.data.SyncDirection
 import com.opensync.foldersync.data.SyncMode
@@ -68,6 +69,38 @@ internal fun scheduleModeLabel(mode: ScheduleMode): String = stringResource(
         ScheduleMode.DAILY -> R.string.daily_set_time
     }
 )
+
+/** Resolves a folder pair's configured schedule to a translated display label. */
+@Composable
+internal fun folderPairScheduleLabel(pair: FolderPair): String = when (pair.scheduleMode) {
+    ScheduleMode.MANUAL -> stringResource(R.string.manual)
+    ScheduleMode.INTERVAL ->
+        if (pair.scheduleMinutes > 0) stringResource(R.string.every_minutes, pair.scheduleMinutes)
+        else stringResource(R.string.manual)
+    ScheduleMode.DAILY -> stringResource(
+        R.string.daily_at,
+        "%02d:%02d".format(pair.dailyHour, pair.dailyMinute),
+        scheduleDaysSuffix(pair.daysOfWeek)
+    )
+}
+
+/** Adds the selected weekdays to a daily schedule label when the schedule is not every day. */
+@Composable
+private fun scheduleDaysSuffix(mask: Int): String {
+    if (mask == 0 || mask == 0b1111111) return ""
+    val letters = listOf(
+        stringResource(R.string.day_sunday_short),
+        stringResource(R.string.day_monday_short),
+        stringResource(R.string.day_tuesday_short),
+        stringResource(R.string.day_wednesday_short),
+        stringResource(R.string.day_thursday_short),
+        stringResource(R.string.day_friday_short),
+        stringResource(R.string.day_saturday_short)
+    )
+    val on = letters.filterIndexed { i, _ -> (mask shr i) and 1 == 1 }
+    if (on.isEmpty()) return ""
+    return " (${on.joinToString(", ")})"
+}
 
 /** Resolves a file sort field to its translated display label. */
 @Composable

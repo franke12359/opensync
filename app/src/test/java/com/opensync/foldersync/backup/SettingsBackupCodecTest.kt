@@ -73,6 +73,7 @@ class SettingsBackupCodecTest {
     fun pairSurvivesARoundTripButNotItsSyncHistory() {
         val pair = FolderPair(
             id = 3, name = "Photos", localFolder = "/storage/emulated/0/DCIM", remoteAccountId = 7,
+            additionalLocalFolders = listOf("/storage/emulated/0/Download"),
             remoteFolder = "sync/photos", syncMode = SyncMode.BACKUP, direction = SyncDirection.TO_REMOTE,
             conflictRule = ConflictRule.LOCAL_WINS, deleteOrphans = true, includeSubfolders = false,
             versionExistingFiles = false,
@@ -81,7 +82,12 @@ class SettingsBackupCodecTest {
             requireWifi = false, requireCharging = true, enabled = false,
             lastSyncTime = 123456789, lastStatus = "OK"
         )
-        val back = SettingsBackupCodec.pairFromJson(JSONObject(SettingsBackupCodec.pairToJson(pair).toString()))
+        val json = SettingsBackupCodec.pairToJson(pair)
+        assertEquals(false, json.getBoolean("requireWifi"))
+        assertFalse(json.has("wifiSsid"))
+        assertEquals(listOf("/storage/emulated/0/DCIM", "/storage/emulated/0/Download"),
+            List(json.getJSONArray("localFolders").length()) { json.getJSONArray("localFolders").getString(it) })
+        val back = SettingsBackupCodec.pairFromJson(JSONObject(json.toString()))
         assertEquals(pair.copy(id = 0, lastSyncTime = 0, lastStatus = ""), back)
     }
 
@@ -94,6 +100,9 @@ class SettingsBackupCodecTest {
         val oldJson = SettingsBackupCodec.pairToJson(pair).apply {
             remove("syncMode")
             remove("versionExistingFiles")
+            remove("requireWifi")
+            remove("localFolders")
+            put("wifiSsid", "Old Wi-Fi")
         }
 
         val restored = SettingsBackupCodec.pairFromJson(oldJson)
@@ -101,6 +110,10 @@ class SettingsBackupCodecTest {
         assertEquals(SyncMode.LEGACY, restored.syncMode)
         assertEquals(SyncDirection.FROM_REMOTE, restored.direction)
         assertEquals(true, restored.versionExistingFiles)
+        assertEquals(true, restored.requireWifi)
+        assertEquals(listOf("/local"), restored.configuredLocalFolders)
+        assertFalse(SettingsBackupCodec.pairToJson(restored).has("wifiSsid"))
+        assertEquals(true, SettingsBackupCodec.pairToJson(restored).getBoolean("requireWifi"))
     }
 
     @Test

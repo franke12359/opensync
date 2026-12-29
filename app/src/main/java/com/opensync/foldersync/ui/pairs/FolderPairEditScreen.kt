@@ -1,13 +1,17 @@
 package com.opensync.foldersync.ui.pairs
 
 import android.app.TimePickerDialog
+import android.content.Context
 import android.os.Environment
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -19,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -73,6 +78,7 @@ import com.opensync.foldersync.ui.scheduleModeLabel
 import com.opensync.foldersync.ui.syncDirectionLabel
 import com.opensync.foldersync.ui.syncModeLabel
 import com.opensync.foldersync.ui.components.DropdownField
+import com.opensync.foldersync.ui.common.DialogCloseButton
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -102,7 +108,7 @@ class FolderPairEditViewModel : ViewModel() {
 
     /** Persists the value for later use. */
     fun save(onDone: () -> Unit) = viewModelScope.launch {
-        val p = _pair.value
+        val p = _pair.value.withDistinctLocalFolders()
         val id = if (p.id == 0L) db.folderPairDao().insert(p) else {
             db.folderPairDao().update(p); p.id
         }
@@ -116,6 +122,7 @@ class FolderPairEditViewModel : ViewModel() {
         if (p.id != 0L) {
             db.folderPairDao().delete(p)
             db.syncStateDao().deleteForPair(p.id)
+            db.destinationSnapshotDao().deleteForPair(p.id)
             Graph.syncManager.schedulePair(p.copy(enabled = false))
         }
         onDone()
@@ -138,6 +145,9 @@ fun FolderPairEditScreen(
     val selectedAccount = accounts.firstOrNull { it.id == pair.remoteAccountId }
 
     var showLocalPicker by remember { mutableStateOf(false) }
+    var localFolderPickerTarget by remember { mutableStateOf(0) }
+    var showAddLocalFolderDialog by remember { mutableStateOf(false) }
+    var pendingLocalFolder by rememberSaveable { mutableStateOf("") }
     var showRemotePicker by remember { mutableStateOf(false) }
     var showAccountPicker by remember { mutableStateOf(false) }
     // rememberSaveable: the flag must survive while we're away on the account editor.
@@ -153,6 +163,22 @@ fun FolderPairEditScreen(
         }
     }
 
+    fun updateLocalFolders(paths: List<String>) {
+        vm.update {
+            it.copy(
+                localFolder = paths.firstOrNull().orEmpty(),
+                additionalLocalFolders = paths.drop(1)
+            )
+        }
+    }
+
+    fun addLocalFolder(path: String) {
+        val cleaned = path.trim()
+        if (cleaned.isNotBlank() && cleaned !in pair.configuredLocalFolders) {
+            updateLocalFolders(pair.localFolders + cleaned)
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -165,7 +191,7 @@ fun FolderPairEditScreen(
                 actions = {
                     TextButton(
                         onClick = { vm.save(onBack) },
-                        enabled = pair.name.isNotBlank() && pair.localFolder.isNotBlank()
+                        enabled = pair.name.isNotBlank() && pair.configuredLocalFolders.isNotEmpty()
                     ) { Text(stringResource(R.string.save)) }
                 }
             )
@@ -175,6 +201,7 @@ fun FolderPairEditScreen(
         Column(
             Modifier
                 .padding(inner)
+                .imePadding()
                 .verticalScrollbar(scrollState)
                 .padding(16.dp)
                 .verticalScroll(scrollState),
@@ -188,18 +215,44 @@ fun FolderPairEditScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            OutlinedTextField(
-                value = pair.localFolder,
-                onValueChange = { v -> vm.update { it.copy(localFolder = v) } },
-                label = { Text(stringResource(R.string.local_folder)) },
-                singleLine = true,
-                trailingIcon = {
-                    IconButton(onClick = { showLocalPicker = true }) {
-                        Icon(Icons.Filled.Folder, contentDescription = stringResource(R.string.browse))
+            pair.localFolders.forEachIndexed { index, folder ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = folder,
+                        onValueChange = { value ->
+                            updateLocalFolders(pair.localFolders.mapIndexed { itemIndex, item ->
+                                if (itemIndex == index) value else item
+                            })
+                        },
+                        label = { Text(stringResource(R.string.local_folder)) },
+                        singleLine = true,
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                localFolderPickerTarget = index
+                                showLocalPicker = true
+                            }) {
+                                Icon(Icons.Filled.Folder, contentDescription = stringResource(R.string.browse))
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = {
+                        updateLocalFolders(pair.localFolders.filterIndexed { itemIndex, _ -> itemIndex != index })
+                    }) {
+                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.remove_source_folder))
                     }
+                }
+            }
+            OutlinedButton(
+                onClick = {
+                    pendingLocalFolder = ""
+                    showAddLocalFolderDialog = true
                 },
                 modifier = Modifier.fillMaxWidth()
-            )
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null)
+                Text(stringResource(R.string.add_source_folder))
+            }
 
             val remoteOptions: List<Account?> = listOf<Account?>(null) + accounts
             val selectedRemote = remoteOptions.firstOrNull { it?.id == pair.remoteAccountId }
@@ -306,8 +359,10 @@ fun FolderPairEditScreen(
                     pair.deleteOrphans
                 ) { b -> vm.update { it.copy(deleteOrphans = b) } }
             }
-            SwitchRow(stringResource(R.string.only_wifi), pair.requireWifi) { b ->
-                vm.update { it.copy(requireWifi = b) }
+            if (pair.remoteAccountId != null) {
+                SwitchRow(stringResource(R.string.lan_wifi), pair.requireWifi) { b ->
+                    vm.update { it.copy(requireWifi = b) }
+                }
             }
             SwitchRow(stringResource(R.string.only_charging), pair.requireCharging) { b ->
                 vm.update { it.copy(requireCharging = b) }
@@ -395,9 +450,88 @@ fun FolderPairEditScreen(
 
     if (showLocalPicker) {
         FolderPickerDialog(
-            initial = pair.localFolder,
-            onDismiss = { showLocalPicker = false },
-            onSelect = { path -> vm.update { it.copy(localFolder = path) }; showLocalPicker = false }
+            initial = pair.localFolders.getOrNull(localFolderPickerTarget).orEmpty(),
+            onDismiss = {
+                showLocalPicker = false
+                if (localFolderPickerTarget < 0) showAddLocalFolderDialog = true
+            },
+            onSelect = { path ->
+                if (localFolderPickerTarget < 0) addLocalFolder(path)
+                else updateLocalFolders(pair.localFolders.mapIndexed { index, folder ->
+                    if (index == localFolderPickerTarget) path else folder
+                })
+                showLocalPicker = false
+            }
+        )
+    }
+    if (showAddLocalFolderDialog) {
+        val storageRoot = Environment.getExternalStorageDirectory()?.absolutePath ?: "/storage/emulated/0"
+        fun suggestedPath(vararg candidates: String): String =
+            candidates.firstOrNull { File(storageRoot, it).isDirectory } ?: candidates.first()
+        val suggestions = listOf(
+            R.string.source_folder_camera to "${Environment.DIRECTORY_DCIM}/Camera",
+            R.string.source_folder_threema to suggestedPath("Android/media/ch.threema.app/Threema", "Threema"),
+            R.string.source_folder_instagram to suggestedPath("Pictures/Instagram", "Instagram"),
+            R.string.source_folder_pictures to Environment.DIRECTORY_PICTURES,
+            R.string.source_folder_downloads to Environment.DIRECTORY_DOWNLOADS,
+            R.string.source_folder_documents to Environment.DIRECTORY_DOCUMENTS,
+            R.string.source_folder_whatsapp to suggestedPath(
+                "Android/media/com.whatsapp/WhatsApp/Media",
+                "Android/media/com.whatsapp.w4b/WhatsApp Business/Media",
+                "WhatsApp/Media"
+            ),
+            R.string.source_folder_signal to suggestedPath("Android/media/org.thoughtcrime.securesms/Signal", "Signal"),
+            R.string.source_folder_telegram to suggestedPath("Android/media/org.telegram.messenger/Telegram", "Telegram")
+        )
+        AlertDialog(
+            onDismissRequest = { showAddLocalFolderDialog = false },
+            title = { Text(stringResource(R.string.add_source_folder)) },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    suggestions.forEach { (label, relativePath) ->
+                        TextButton(
+                            onClick = {
+                                addLocalFolder(File(storageRoot, relativePath).absolutePath)
+                                showAddLocalFolderDialog = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(stringResource(label), modifier = Modifier.fillMaxWidth()) }
+                    }
+                    OutlinedTextField(
+                        value = pendingLocalFolder,
+                        onValueChange = { pendingLocalFolder = it },
+                        label = { Text(stringResource(R.string.source_folder_path)) },
+                        singleLine = true,
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                localFolderPickerTarget = -1
+                                showAddLocalFolderDialog = false
+                                showLocalPicker = true
+                            }) {
+                                Icon(Icons.Filled.Folder, contentDescription = stringResource(R.string.browse))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        addLocalFolder(pendingLocalFolder)
+                        showAddLocalFolderDialog = false
+                    },
+                    enabled = pendingLocalFolder.isNotBlank()
+                ) { Text(stringResource(R.string.add_source_folder_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddLocalFolderDialog = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
         )
     }
     if (showRemotePicker) {

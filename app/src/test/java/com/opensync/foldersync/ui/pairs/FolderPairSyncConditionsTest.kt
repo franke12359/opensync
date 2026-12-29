@@ -34,7 +34,6 @@ class FolderPairSyncConditionsTest {
             remoteAccountId = 7,
             scheduleMode = ScheduleMode.INTERVAL,
             scheduleMinutes = 30,
-            requireWifi = true,
             requireCharging = true
         )
 
@@ -43,12 +42,35 @@ class FolderPairSyncConditionsTest {
         assertEquals(
             listOf(
                 FolderPairSyncConditions.Condition.SCHEDULED_RUN,
-                FolderPairSyncConditions.Condition.UNMETERED_NETWORK_REQUIRED,
+                FolderPairSyncConditions.Condition.LAN_WIFI_REQUIRED,
                 FolderPairSyncConditions.Condition.CHARGING_REQUIRED
             ),
             conditions
         )
     }
+
+    @Test
+    fun remotePairWithoutLanWifiRestrictionReportsOnlyNetworkRequirement() {
+        val pair = FolderPair(
+            name = "Pair",
+            localFolder = "/private/source",
+            remoteAccountId = 7,
+            scheduleMode = ScheduleMode.INTERVAL,
+            scheduleMinutes = 30,
+            requireWifi = false
+        )
+
+        val conditions = FolderPairSyncConditions.evaluate(
+            pair,
+            mapOf(7L to Account(id = 7, name = "NAS", type = AccountType.SMB)),
+            true,
+            externalRoot
+        )
+
+        assertTrue(conditions.contains(FolderPairSyncConditions.Condition.NETWORK_REQUIRED))
+        assertFalse(conditions.contains(FolderPairSyncConditions.Condition.LAN_WIFI_REQUIRED))
+    }
+
 
     @Test
     fun missingAccountAndSharedStoragePermissionAreReportedOnlyWhenKnownToBeMissing() {

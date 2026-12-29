@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,6 +27,7 @@ import com.opensync.foldersync.ui.common.fileTypeLabel
 import com.opensync.foldersync.ui.common.verticalScrollbar
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -47,7 +49,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -68,6 +70,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -76,6 +79,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -88,6 +92,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.opensync.foldersync.data.Account
 import com.opensync.foldersync.R
+import com.opensync.foldersync.files.DEFAULT_LOCAL_DIR
 import com.opensync.foldersync.files.ExplorerLocation
 import com.opensync.foldersync.files.OpenedFile
 import com.opensync.foldersync.files.SortBy
@@ -98,6 +103,8 @@ import com.opensync.foldersync.ui.accountTypeLabel
 import com.opensync.foldersync.ui.sortByLabel
 import com.opensync.foldersync.ui.formatBytes
 import java.io.File
+import java.text.DateFormat
+import java.util.Date
 
 /** Renders the explorer screen UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -185,7 +192,12 @@ fun ExplorerScreen(
         Column(Modifier.padding(inner).fillMaxSize()) {
             if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             StoragePermissionBanner(Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-            Breadcrumb(relDir = state.relDir, rootLabel = state.locationLabel, onNavigate = vm::navigate)
+            Breadcrumb(
+                relDir = state.relDir,
+                rootLabel = state.locationLabel,
+                minimumNavigablePath = if (state.location == ExplorerLocation.LocalRoot) DEFAULT_LOCAL_DIR else "",
+                onNavigate = vm::navigate
+            )
 
             if (state.hasClipboard) {
                 ActionBar(
@@ -215,12 +227,19 @@ fun ExplorerScreen(
                 }
             }
 
-            if (state.entries.isEmpty() && !state.loading) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.empty_folder), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            } else {
-                LazyColumn(Modifier.weight(1f).verticalScrollbar(listState), state = listState) {
+            PullToRefreshBox(
+                isRefreshing = state.loading,
+                onRefresh = vm::refresh,
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            ) {
+                LazyColumn(Modifier.fillMaxSize().verticalScrollbar(listState), state = listState) {
+                    if (state.entries.isEmpty() && !state.loading) {
+                        item {
+                            Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                                Text(stringResource(R.string.empty_folder), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
                     items(state.entries, key = { it.relPath }) { item ->
                         ExplorerRow(
                             item = item,
@@ -272,10 +291,21 @@ fun ExplorerScreen(
         )
     }
     if (showDeleteConfirm) {
+        val selectedEntries = state.entries.filter { it.relPath in state.selection }
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text(stringResource(R.string.delete_items_confirm, state.selection.size)) },
-            text = { Text(stringResource(R.string.cannot_undo)) },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())
+                ) {
+                    Text(stringResource(R.string.delete_items_list_label))
+                    selectedEntries.forEach { item ->
+                        Text(item.name + if (item.isDirectory) "/" else "")
+                    }
+                    Text(stringResource(R.string.cannot_undo), modifier = Modifier.padding(top = 8.dp))
+                }
+            },
             confirmButton = {
                 TextButton(onClick = { showDeleteConfirm = false; vm.deleteSelected() }) { Text(stringResource(R.string.delete)) }
             },
@@ -329,7 +359,7 @@ private fun ExplorerTopBar(
         actions = {
             Box {
                 IconButton(onClick = { sortOpen = true }) {
-                    Icon(Icons.Filled.Sort, contentDescription = stringResource(R.string.sort))
+                    Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = stringResource(R.string.sort))
                 }
                 DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
                     SortBy.entries.forEach { s ->
@@ -450,17 +480,29 @@ private fun LocationSelector(
 
 /** Renders the breadcrumb UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
-private fun Breadcrumb(relDir: String, rootLabel: String, onNavigate: (String) -> Unit) {
+private fun Breadcrumb(
+    relDir: String,
+    rootLabel: String,
+    minimumNavigablePath: String,
+    onNavigate: (String) -> Unit
+) {
     val segments = relDir.split('/').filter { it.isNotEmpty() }
+    val scrollState = rememberScrollState()
+    LaunchedEffect(relDir, rootLabel) {
+        withFrameNanos { }
+        scrollState.scrollTo(scrollState.maxValue)
+    }
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().horizontalScroll(scrollState).padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        TextButton(onClick = { onNavigate("") }) { Text(rootLabel) }
+        TextButton(onClick = { onNavigate("") }, enabled = minimumNavigablePath.isEmpty()) { Text(rootLabel) }
         segments.forEachIndexed { index, seg ->
             Text("/", color = MaterialTheme.colorScheme.onSurfaceVariant)
             val path = segments.take(index + 1).joinToString("/")
-            TextButton(onClick = { onNavigate(path) }) { Text(seg) }
+            val canNavigate = minimumNavigablePath.isEmpty() ||
+                path == minimumNavigablePath || path.startsWith("$minimumNavigablePath/")
+            TextButton(onClick = { onNavigate(path) }, enabled = canNavigate) { Text(seg) }
         }
     }
 }
@@ -519,11 +561,20 @@ private fun ExplorerRow(
                 )
             }
             Column(Modifier.weight(1f)) {
-                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyLarge)
+                Text(item.name, style = MaterialTheme.typography.bodyLarge)
                 if (!item.isDirectory) {
-                    Text(formatBytes(item.size), style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(formatBytes(item.size), style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (item.modifiedTime > 0L) {
+                            Text(formatDate(item.modifiedTime), style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
             if (selectionMode) {
@@ -570,6 +621,9 @@ private fun isImage(name: String): Boolean {
     return listOf(".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".heic", ".heif").any { n.endsWith(it) }
 }
 
+private fun formatDate(millis: Long): String =
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(millis))
+
 /** Reports whether video holds in the current context. */
 private fun isVideo(name: String): Boolean {
     val n = name.lowercase()
@@ -609,7 +663,17 @@ private fun openFile(context: android.content.Context, opened: OpenedFile, onOpe
     when {
         ext == "pdf" -> onOpenPdf(file.absolutePath)
         ext in OPEN_IMAGE_EXTS || ext in OPEN_VIDEO_EXTS ->
-            launchInternal(context, file, com.opensync.foldersync.MediaViewActivity::class.java, "media_path")
+            launchInternal(context, file, com.opensync.foldersync.MediaViewActivity::class.java, "media_path") {
+                if (opened.accountId != null && opened.relPath != null) {
+                    putExtra("media_remote_account_id", opened.accountId)
+                    putExtra("media_remote_rel_path", opened.relPath)
+                    putExtra("media_source_name", file.name)
+                }
+                opened.downloadMarker?.let {
+                    putExtra("media_download_marker", it.absolutePath)
+                    putExtra("media_expected_size", opened.expectedSize)
+                }
+            }
         ext in OPEN_TEXT_EXTS ->
             // A remote file is only a cache copy here; tell the editor where saves have to go back to.
             launchInternal(context, file, com.opensync.foldersync.TextEditorActivity::class.java, "note_path") {

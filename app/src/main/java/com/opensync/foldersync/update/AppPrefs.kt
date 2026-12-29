@@ -20,6 +20,14 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_BACKUP_EMAIL_ENABLED, false)
         set(value) { prefs.edit().putBoolean(KEY_BACKUP_EMAIL_ENABLED, value).apply() }
 
+    var backupEmailDailyLimitEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BACKUP_EMAIL_DAILY_LIMIT_ENABLED, true)
+        set(value) { prefs.edit().putBoolean(KEY_BACKUP_EMAIL_DAILY_LIMIT_ENABLED, value).apply() }
+
+    var conciseDiagnosticLogging: Boolean
+        get() = prefs.getBoolean(KEY_CONCISE_DIAGNOSTIC_LOGGING, false)
+        set(value) { prefs.edit().putBoolean(KEY_CONCISE_DIAGNOSTIC_LOGGING, value).apply() }
+
     var backupEmailRecipient: String
         get() = prefs.getString(KEY_BACKUP_EMAIL_RECIPIENT, "") ?: ""
         set(value) { prefs.edit().putString(KEY_BACKUP_EMAIL_RECIPIENT, value).apply() }
@@ -56,14 +64,28 @@ class AppPrefs(context: Context) {
     val hasBackupSmtpPassword: Boolean
         get() = prefs.getString(KEY_BACKUP_SMTP_PASSWORD, "").orEmpty().isNotBlank()
 
-    /** Atomically reserve the app-wide local calendar day before attempting a backup email. */
-    fun reserveBackupEmailAttempt(nowMillis: Long = System.currentTimeMillis()): Boolean =
+    /** Atomically reserve the local calendar day when the scheduled-success email limit is enabled. */
+    fun reserveBackupEmailAttempt(
+        syncSucceeded: Boolean,
+        isScheduled: Boolean = true,
+        dailyLimitEnabled: Boolean = true,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean =
         synchronized(EMAIL_LIMIT_LOCK) {
             val today = BackupEmailPolicy.localDayKey(nowMillis)
-            if (!BackupEmailPolicy.canAttempt(prefs.getString(KEY_BACKUP_EMAIL_LAST_ATTEMPT, "") ?: "", today)) {
+            val lastSuccessfulAttemptDay = prefs.getString(KEY_BACKUP_EMAIL_LAST_SUCCESS, "") ?: ""
+            if (!BackupEmailPolicy.canAttempt(
+                    isScheduled,
+                    syncSucceeded,
+                    lastSuccessfulAttemptDay,
+                    today,
+                    dailyLimitEnabled
+                )
+            ) {
                 return false
             }
-            prefs.edit().putString(KEY_BACKUP_EMAIL_LAST_ATTEMPT, today).commit()
+            if (!dailyLimitEnabled || !isScheduled || !syncSucceeded) return true
+            prefs.edit().putString(KEY_BACKUP_EMAIL_LAST_SUCCESS, today).commit()
         }
 
     /** Folder the user keeps their notes (and Samsung Notes exports) in. */
@@ -91,6 +113,11 @@ class AppPrefs(context: Context) {
         get() = prefs.getString(KEY_LAST_ROUTE, "") ?: ""
         set(value) { prefs.edit().putString(KEY_LAST_ROUTE, value).apply() }
 
+    /** Whether the explorer should include dot-prefixed hidden files. */
+    var showHiddenFiles: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_HIDDEN_FILES, false)
+        set(value) { prefs.edit().putBoolean(KEY_SHOW_HIDDEN_FILES, value).apply() }
+
     /** Note path a single-note home-screen widget (keyed by its appWidgetId) is pinned to. */
     fun singleNoteWidgetPath(widgetId: Int): String =
         prefs.getString(KEY_SINGLE_NOTE_WIDGET + widgetId, "") ?: ""
@@ -110,6 +137,8 @@ class AppPrefs(context: Context) {
         const val KEY_OWNER = "update_owner"
         const val KEY_REPO = "update_repo"
         const val KEY_BACKUP_EMAIL_ENABLED = "backup_email_enabled"
+        const val KEY_BACKUP_EMAIL_DAILY_LIMIT_ENABLED = "backup_email_daily_limit_enabled"
+        const val KEY_CONCISE_DIAGNOSTIC_LOGGING = "concise_diagnostic_logging"
         const val KEY_BACKUP_EMAIL_RECIPIENT = "backup_email_recipient"
         const val KEY_BACKUP_SMTP_HOST = "backup_smtp_host"
         const val KEY_BACKUP_SMTP_PORT = "backup_smtp_port"
@@ -118,11 +147,14 @@ class AppPrefs(context: Context) {
         const val KEY_BACKUP_SMTP_IMPLICIT_TLS = "backup_smtp_implicit_tls"
         const val KEY_BACKUP_SMTP_PASSWORD = "backup_smtp_password_enc"
         const val KEY_BACKUP_EMAIL_LAST_ATTEMPT = "backup_email_last_attempt"
+        const val KEY_BACKUP_EMAIL_LAST_SUCCESS = "backup_email_last_success_attempt"
+        const val KEY_BACKUP_EMAIL_LAST_FAILURE = "backup_email_last_failure_attempt"
         const val KEY_NOTES_DIR = "notes_dir"
         const val KEY_REMOTE_NOTES = "remote_notes_folders"
         const val KEY_ACTIVE_NOTES = "active_notes_folder"
         const val KEY_PINNED = "pinned_notes"
         const val KEY_LAST_ROUTE = "last_route"
+        const val KEY_SHOW_HIDDEN_FILES = "show_hidden_files"
         const val KEY_SINGLE_NOTE_WIDGET = "single_note_widget_"
     }
 }

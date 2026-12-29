@@ -80,11 +80,11 @@ sealed interface TestState {
     data class Failure(val message: String) : TestState
 }
 
-sealed interface SmbRootBrowseState {
-    data object Idle : SmbRootBrowseState
-    data class Loading(val path: String) : SmbRootBrowseState
-    data class Loaded(val path: String, val folders: List<RemoteFile>) : SmbRootBrowseState
-    data class Failure(val path: String, val message: String) : SmbRootBrowseState
+sealed interface AccountRootBrowseState {
+    data object Idle : AccountRootBrowseState
+    data class Loading(val path: String) : AccountRootBrowseState
+    data class Loaded(val path: String, val folders: List<RemoteFile>) : AccountRootBrowseState
+    data class Failure(val path: String, val message: String) : AccountRootBrowseState
 }
 
 class AccountEditViewModel : ViewModel() {
@@ -99,8 +99,8 @@ class AccountEditViewModel : ViewModel() {
     private val _test = MutableStateFlow<TestState>(TestState.Idle)
     val test = _test.asStateFlow()
 
-    private val _smbRootBrowse = MutableStateFlow<SmbRootBrowseState>(SmbRootBrowseState.Idle)
-    val smbRootBrowse = _smbRootBrowse.asStateFlow()
+    private val _rootBrowse = MutableStateFlow<AccountRootBrowseState>(AccountRootBrowseState.Idle)
+    val rootBrowse = _rootBrowse.asStateFlow()
 
     private var loaded = false
 
@@ -128,11 +128,11 @@ class AccountEditViewModel : ViewModel() {
         _test.value = TestState.Idle
     }
 
-    /** Lists folders from the SMB server root using the unsaved account credentials. */
-    fun browseSmbRoot(path: String) = viewModelScope.launch {
+    /** Lists folders from the server root using the unsaved account credentials. */
+    fun browseServerRoot(path: String) = viewModelScope.launch {
         val normalizedPath = PathUtil.normalize(path).trim('/')
-        _smbRootBrowse.value = SmbRootBrowseState.Loading(normalizedPath)
-        _smbRootBrowse.value = withContext(Dispatchers.IO) {
+        _rootBrowse.value = AccountRootBrowseState.Loading(normalizedPath)
+        _rootBrowse.value = withContext(Dispatchers.IO) {
             try {
                 val accountForBrowse = _account.value.copy(
                     basePath = "/",
@@ -142,9 +142,9 @@ class AccountEditViewModel : ViewModel() {
                     provider.connect()
                     provider.listDir(normalizedPath).filter { it.isDirectory }.sortedBy { it.name.lowercase() }
                 }
-                SmbRootBrowseState.Loaded(normalizedPath, folders)
+                AccountRootBrowseState.Loaded(normalizedPath, folders)
             } catch (e: Exception) {
-                SmbRootBrowseState.Failure(normalizedPath, e.message ?: e.javaClass.simpleName)
+                AccountRootBrowseState.Failure(normalizedPath, e.message ?: e.javaClass.simpleName)
             }
         }
     }
@@ -204,9 +204,9 @@ fun AccountEditScreen(
     val account by vm.account.collectAsState()
     val password by vm.password.collectAsState()
     val testState by vm.test.collectAsState()
-    val smbRootBrowse by vm.smbRootBrowse.collectAsState()
+    val rootBrowse by vm.rootBrowse.collectAsState()
     var showPassword by remember { mutableStateOf(false) }
-    var showSmbRootPicker by remember { mutableStateOf(false) }
+    var showRootPicker by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     val type = account.type
@@ -410,11 +410,11 @@ fun AccountEditScreen(
                     )
                 },
                 singleLine = true,
-                trailingIcon = if (type == AccountType.SMB) {
+                trailingIcon = if (type == AccountType.SMB || type == AccountType.FTP || type == AccountType.FTPS) {
                     {
                         IconButton(onClick = {
-                            showSmbRootPicker = true
-                            vm.browseSmbRoot(account.basePath.trim('/'))
+                            showRootPicker = true
+                            vm.browseServerRoot(account.basePath.trim('/'))
                         }) {
                             Icon(Icons.Filled.Folder, contentDescription = stringResource(R.string.browse))
                         }
@@ -480,42 +480,44 @@ fun AccountEditScreen(
         }
     }
 
-    if (showSmbRootPicker) {
-        SmbRootPickerDialog(
-            state = smbRootBrowse,
-            onNavigate = { path -> vm.browseSmbRoot(path) },
-            onDismiss = { showSmbRootPicker = false },
+    if (showRootPicker) {
+        AccountRootPickerDialog(
+            state = rootBrowse,
+            isSmb = type == AccountType.SMB,
+            onNavigate = { path -> vm.browseServerRoot(path) },
+            onDismiss = { showRootPicker = false },
             onSelect = { path ->
                 vm.update { it.copy(basePath = "/$path") }
-                showSmbRootPicker = false
+                showRootPicker = false
             }
         )
     }
 }
 
-/** Lets the user choose a share or subfolder as the SMB account's base path. */
+/** Lets the user choose a remote folder as the account's base path. */
 @Composable
-private fun SmbRootPickerDialog(
-    state: SmbRootBrowseState,
+private fun AccountRootPickerDialog(
+    state: AccountRootBrowseState,
+    isSmb: Boolean,
     onNavigate: (String) -> Unit,
     onDismiss: () -> Unit,
     onSelect: (String) -> Unit
 ) {
     val path = when (state) {
-        is SmbRootBrowseState.Loading -> state.path
-        is SmbRootBrowseState.Loaded -> state.path
-        is SmbRootBrowseState.Failure -> state.path
-        SmbRootBrowseState.Idle -> ""
+        is AccountRootBrowseState.Loading -> state.path
+        is AccountRootBrowseState.Loaded -> state.path
+        is AccountRootBrowseState.Failure -> state.path
+        AccountRootBrowseState.Idle -> ""
     }
-    val folders = (state as? SmbRootBrowseState.Loaded)?.folders.orEmpty()
-    val loading = state is SmbRootBrowseState.Loading
-    val error = (state as? SmbRootBrowseState.Failure)?.message
+    val folders = (state as? AccountRootBrowseState.Loaded)?.folders.orEmpty()
+    val loading = state is AccountRootBrowseState.Loading
+    val error = (state as? AccountRootBrowseState.Failure)?.message
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                stringResource(R.string.smb_select_root),
+                stringResource(if (isSmb) R.string.smb_select_root else R.string.ftp_select_root),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleSmall
@@ -523,7 +525,13 @@ private fun SmbRootPickerDialog(
         },
         text = {
             Column {
-                Text(if (path.isEmpty()) stringResource(R.string.smb_server_shares) else "/$path")
+                Text(
+                    if (path.isEmpty()) {
+                        stringResource(if (isSmb) R.string.smb_server_shares else R.string.ftp_server_root)
+                    } else {
+                        "/$path"
+                    }
+                )
                 val pickerState = rememberLazyListState()
                 LazyColumn(Modifier.height(320.dp).verticalScrollbar(pickerState), state = pickerState) {
                     if (path.isNotEmpty()) {
@@ -573,7 +581,7 @@ private fun SmbRootPickerDialog(
                     if (!loading && error == null && folders.isEmpty()) {
                         item {
                             Text(
-                                stringResource(if (path.isEmpty()) R.string.no_shares_folders else R.string.no_subfolders),
+                                stringResource(if (path.isEmpty() && isSmb) R.string.no_shares_folders else R.string.no_subfolders),
                                 Modifier.padding(vertical = 12.dp)
                             )
                         }
@@ -584,7 +592,7 @@ private fun SmbRootPickerDialog(
         confirmButton = {
             TextButton(
                 onClick = { onSelect(path) },
-                enabled = path.isNotEmpty() && state is SmbRootBrowseState.Loaded
+                enabled = state is AccountRootBrowseState.Loaded && (!isSmb || path.isNotEmpty())
             ) { Text(stringResource(R.string.select_this_folder)) }
         },
         dismissButton = {

@@ -57,7 +57,7 @@ class PathUtilTest {
 
         val shortened = PathUtil.portableFileName(longName)
 
-        assertTrue(shortened.startsWith("a".repeat(210) + "~${sourceHash(longName)}"))
+        assertTrue(shortened.startsWith("a".repeat(213) + "~${sourceHash(longName)}"))
         assertTrue(shortened.endsWith(".txt"))
         assertTrue(shortened.codePointCount(0, shortened.length) <= 231)
         assertTrue(shortened.toByteArray(StandardCharsets.UTF_8).size <= 231)
@@ -65,7 +65,7 @@ class PathUtilTest {
 
         val versioned = PathUtil.versionedFileName(shortened, "2026-12-26_11.14.00")
         assertTrue("a timestamp should fit beside the hash", versioned.toByteArray(StandardCharsets.UTF_8).size <= 255)
-        assertTrue(versioned.contains("~${sourceHash(longName)} (2026-12-26_11.14.00).txt"))
+        assertEquals("${shortened.removeSuffix(".txt")}(2026-12-26_11.14.00).txt", versioned)
     }
 
     @Test
@@ -86,6 +86,6 @@ class PathUtilTest {
 
     private fun sourceHash(name: String): String = MessageDigest.getInstance("SHA-256")
         .digest(name.toByteArray(StandardCharsets.UTF_8))
-        .take(8)
+        .take(2)
         .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }

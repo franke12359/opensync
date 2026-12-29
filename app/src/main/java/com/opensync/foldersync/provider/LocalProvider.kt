@@ -10,6 +10,9 @@ class LocalProvider(rootPath: String) : StorageProvider {
 
     private val root = File(PathUtil.normalize(rootPath))
 
+    override fun coordinationLocation(relDir: String): String =
+        "local:${fileFor(relDir).canonicalPath}"
+
     /** Exposes the concrete [File] for a relative path so the engine can copy locally without a temp file. */
     fun fileFor(relPath: String): File {
         val normalized = PathUtil.normalize(relPath)

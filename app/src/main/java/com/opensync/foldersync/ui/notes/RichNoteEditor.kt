@@ -24,7 +24,7 @@ import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.FormatBold
 import androidx.compose.material.icons.filled.FormatItalic
-import androidx.compose.material.icons.filled.FormatListBulleted
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.FormatStrikethrough
 import androidx.compose.material.icons.filled.Link
@@ -309,7 +309,7 @@ fun RichNoteEditor(
             Tool(Icons.Filled.FormatItalic, stringResource(R.string.notes_italic), active = state.isActive(Style.ITALIC)) { state.toggle(Style.ITALIC) }
             Tool(Icons.Filled.FormatStrikethrough, stringResource(R.string.notes_strikethrough), active = state.isActive(Style.STRIKE)) { state.toggle(Style.STRIKE) }
             Tool(Icons.Filled.Code, stringResource(R.string.notes_code), active = state.isActive(Style.CODE)) { state.toggle(Style.CODE) }
-            Tool(Icons.Filled.FormatListBulleted, stringResource(R.string.notes_bullet_list), active = state.hasGlyph(BULLET)) { state.toggleGlyph(BULLET) }
+            Tool(Icons.AutoMirrored.Filled.FormatListBulleted, stringResource(R.string.notes_bullet_list), active = state.hasGlyph(BULLET)) { state.toggleGlyph(BULLET) }
             Tool(Icons.Filled.CheckBox, stringResource(R.string.notes_checklist), active = state.hasGlyph(TODO) || state.hasGlyph(DONE)) { state.toggleGlyph(TODO) }
             Tool(Icons.Filled.FormatQuote, stringResource(R.string.notes_quote), active = state.isQuote) { state.toggleQuote() }
             Tool(Icons.Filled.Link, stringResource(R.string.notes_link), active = state.linkAt() != null) {

@@ -163,6 +163,19 @@ class GalleryRepository(private val context: Context) {
         return explorer.materialize(rf)
     }
 
+    /** Reserves a cache file for playback before downloading a remote video. */
+    suspend fun preparePlayback(item: MediaItem): ExplorerRepository.PlaybackCache? {
+        val rf = item.remoteFile ?: return null
+        if (explorer.location == ExplorerLocation.LocalRoot) return null
+        return explorer.preparePlayback(rf)
+    }
+
+    /** Downloads the remote video into its reserved playback cache. */
+    suspend fun downloadPlayback(item: MediaItem, cache: ExplorerRepository.PlaybackCache) {
+        val rf = item.remoteFile ?: throw IllegalStateException("Not a provider item")
+        explorer.downloadPlayback(rf, cache)
+    }
+
     // ---- File operations (folder-based sources) — same engine as the Files explorer ----
 
     val providerLocation: ExplorerLocation get() = explorer.location

@@ -7,6 +7,7 @@ import com.opensync.foldersync.data.FolderPair
 import com.opensync.foldersync.data.ScheduleMode
 import com.opensync.foldersync.data.SyncMode
 import com.opensync.foldersync.data.SyncDirection
+import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
 import java.util.Base64
@@ -129,6 +130,7 @@ object SettingsBackupCodec {
     fun pairToJson(p: FolderPair): JSONObject = JSONObject()
         .put("name", p.name)
         .put("localFolder", p.localFolder)
+        .put("localFolders", JSONArray(p.configuredLocalFolders))
         .put("remoteAccountId", p.remoteAccountId ?: JSONObject.NULL)
         .put("remoteFolder", p.remoteFolder)
         .put("syncMode", p.syncMode.name)
@@ -151,9 +153,13 @@ object SettingsBackupCodec {
     /** The pair as backed up: id 0, never synced, and [FolderPair.remoteAccountId] still the *old* phone's id. */
     fun pairFromJson(o: JSONObject): FolderPair {
         val d = FolderPair(name = "", localFolder = "")
+        val localFolders = o.optJSONArray("localFolders")?.let { folders ->
+            List(folders.length()) { index -> folders.getString(index) }.filter(String::isNotBlank)
+        } ?: listOf(o.optString("localFolder", d.localFolder)).filter(String::isNotBlank)
         return FolderPair(
             name = o.getString("name"),
-            localFolder = o.getString("localFolder"),
+            localFolder = localFolders.firstOrNull().orEmpty(),
+            additionalLocalFolders = localFolders.drop(1),
             remoteAccountId = if (o.isNull("remoteAccountId")) null else o.getLong("remoteAccountId"),
             remoteFolder = o.optString("remoteFolder", d.remoteFolder),
             syncMode = if (o.has("syncMode")) enumOr(o.optString("syncMode"), d.syncMode) else SyncMode.LEGACY,

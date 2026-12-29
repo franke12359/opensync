@@ -1,6 +1,7 @@
 package com.opensync.foldersync.data
 
 import androidx.room.TypeConverter
+import org.json.JSONArray
 
 /** Stores enum columns as their name strings. */
 class Converters {
@@ -18,4 +19,11 @@ class Converters {
 
     @TypeConverter fun toScheduleMode(v: String): ScheduleMode = ScheduleMode.valueOf(v)
     @TypeConverter fun fromScheduleMode(v: ScheduleMode): String = v.name
+
+    @TypeConverter fun toStringList(v: String): List<String> =
+        runCatching { JSONArray(v).let { array -> List(array.length()) { index -> array.getString(index) } } }
+            .getOrElse { listOf(v).filter(String::isNotBlank) }
+
+    @TypeConverter fun fromStringList(v: List<String>): String =
+        JSONArray().apply { v.forEach(::put) }.toString()
 }

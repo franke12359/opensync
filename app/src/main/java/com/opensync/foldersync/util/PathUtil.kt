@@ -60,11 +60,39 @@ object PathUtil {
     /** Adds a timestamp suffix before the extension and keeps the component within 255 UTF-8 bytes. */
     fun versionedFileName(name: String, timestamp: String): String {
         val (base, extension) = splitExtension(name)
-        val suffix = " ($timestamp)"
+        val suffix = "($timestamp)"
         val suffixBytes = suffix.toByteArray(StandardCharsets.UTF_8).size
         val safeExtension = takeUtf8Prefix(extension, (MAX_FILE_NAME_BYTES - suffixBytes).coerceAtLeast(0))
         val baseBudget = (MAX_FILE_NAME_BYTES - suffixBytes - utf8Size(safeExtension)).coerceAtLeast(0)
         return takeUtf8Prefix(base, baseBudget) + suffix + safeExtension
+    }
+
+    /** Returns the same character substitution used when sanitizing portable destination names. */
+    internal fun portableFileNameCharacterReplacement(codePoint: Int): String = when (codePoint) {
+        '*'.code, '?'.code, '|'.code -> "_"
+        '"'.code -> "'"
+        '<'.code -> "("
+        '>'.code -> ")"
+        ':'.code -> "-"
+        0x00C4 -> "Ae"
+        0x00D6 -> "Oe"
+        0x00DC -> "Ue"
+        0x00C6 -> "Ae"
+        0x00D8 -> "Oe"
+        0x00C5 -> "Aa"
+        0x00E4 -> "ae"
+        0x00F6 -> "oe"
+        0x00FC -> "ue"
+        0x00E6 -> "ae"
+        0x00F8 -> "oe"
+        0x00E5 -> "aa"
+        0x1E9E -> "SS"
+        0x00DF -> "ss"
+        else -> when {
+            isWhitespace(codePoint) -> "_"
+            Character.getType(codePoint) == Character.CONTROL.toInt() -> ""
+            else -> String(Character.toChars(codePoint))
+        }
     }
 
     private fun sanitizeFileName(name: String): String {
@@ -73,37 +101,10 @@ object PathUtil {
         while (index < name.length) {
             val codePoint = name.codePointAt(index)
             index += Character.charCount(codePoint)
-            when (codePoint) {
-                '*'.code -> result.append('_')
-                '?'.code -> result.append('_')
-                '"'.code -> result.append('\'')
-                '<'.code -> result.append('(')
-                '>'.code -> result.append(')')
-                '|'.code -> result.append('_')
-                ':'.code -> result.append('-')
-                else -> when {
-                    isWhitespace(codePoint) -> result.append('_')
-                    Character.getType(codePoint) == Character.CONTROL.toInt() -> Unit
-                    else -> result.appendCodePoint(codePoint)
-                }
-            }
+            result.append(portableFileNameCharacterReplacement(codePoint))
         }
 
         var sanitized = result.toString()
-            .replace("Ä", "Ae")
-            .replace("Ö", "Oe")
-            .replace("Ü", "Ue")
-            .replace("Æ", "Ae")
-            .replace("Ø", "Oe")
-            .replace("Å", "Aa")
-            .replace("ä", "ae")
-            .replace("ö", "oe")
-            .replace("ü", "ue")
-            .replace("æ", "ae")
-            .replace("ø", "oe")
-            .replace("å", "aa")
-            .replace("ẞ", "SS")
-            .replace("ß", "ss")
 
         while (sanitized.endsWith('.')) sanitized = sanitized.dropLast(1) + "_"
         val deviceName = sanitized.substringBefore('.').uppercase(Locale.ROOT)
@@ -177,7 +178,7 @@ object PathUtil {
     private const val MAX_SOURCE_NAME_CHARACTERS = 217
     private const val MAX_PORTABLE_FILE_NAME_BYTES = 231
     private const val MAX_FILE_NAME_BYTES = 255
-    private const val HASH_BYTES = 8
+    private const val HASH_BYTES = 2
     private val RESERVED_DEVICE_NAMES = buildSet {
         addAll(listOf("CON", "AUX", "PRN", "NUL"))
         (1..9).forEach { number ->
