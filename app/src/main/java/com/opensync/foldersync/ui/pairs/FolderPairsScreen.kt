@@ -4,6 +4,7 @@ import android.os.Environment
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,7 +12,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,6 +38,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,23 +55,27 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.opensync.foldersync.Graph
 import com.opensync.foldersync.R
 import com.opensync.foldersync.data.FolderPair
+import com.opensync.foldersync.data.SyncLog
 import com.opensync.foldersync.data.Account
 import com.opensync.foldersync.data.SyncDirection
 import com.opensync.foldersync.data.SyncMode
 import com.opensync.foldersync.sync.ActiveSync
 import com.opensync.foldersync.sync.SyncProgressBus
 import com.opensync.foldersync.sync.formatTransferredSize
+import com.opensync.foldersync.sync.liveSyncLogEntryText
 import com.opensync.foldersync.ui.PermissionUtil
 import com.opensync.foldersync.ui.components.StoragePermissionBanner
 import com.opensync.foldersync.ui.folderPairScheduleLabel
 import com.opensync.foldersync.ui.formatTimestamp
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class FolderPairsViewModel : ViewModel() {
     private val db = Graph.database
+    private val pairLogs = mutableMapOf<Long, StateFlow<List<SyncLog>>>()
 
     val pairs = db.folderPairDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -82,14 +89,18 @@ class FolderPairsViewModel : ViewModel() {
         .map { accounts -> accounts.associateBy { it.id } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    /** Observes completed log records for a folder pair. */
+    fun logsForPair(pairId: Long): StateFlow<List<SyncLog>> = pairLogs.getOrPut(pairId) {
+        db.syncLogDao().observeForPair(pairId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
+
     /** Synchronizes now with its remote or local counterpart. */
-    fun syncNow(id: Long) = Graph.syncManager.enqueueOneTime(id)
+    fun syncNow(pair: FolderPair) = Graph.syncManager.enqueueOneTime(pair)
 
     /** Cancels the pending sync and clears its staged state. */
     fun cancelSync(pairId: Long) = viewModelScope.launch {
         Graph.syncManager.cancelSync(pairId)
-        // Cancelling clears any recurring schedule too; restore it for scheduled pairs.
-        db.folderPairDao().getById(pairId)?.let { Graph.syncManager.schedulePair(it) }
     }
 
     /** Updates enabled in the current state. */
@@ -100,6 +111,9 @@ class FolderPairsViewModel : ViewModel() {
     }
 }
 
+internal fun failedSyncLogsForPair(syncLogs: List<SyncLog>): List<SyncLog> =
+    syncLogs.filterNot { it.success }
+
 /** Renders the folder pairs screen UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,6 +121,7 @@ fun FolderPairsScreen(
     openDrawer: () -> Unit,
     onAdd: () -> Unit,
     onEdit: (Long) -> Unit,
+    onOpenSyncLog: (Long, Long) -> Unit,
     vm: FolderPairsViewModel = viewModel()
 ) {
     val pairs by vm.pairs.collectAsState()
@@ -153,16 +168,19 @@ fun FolderPairsScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(pairs, key = { it.id }) { pair ->
+                        val syncLogs by vm.logsForPair(pair.id).collectAsState()
                         FolderPairCard(
                             pair = pair,
+                            syncLogs = syncLogs,
                             active = activeSyncs[pair.id],
                             accounts = accounts,
                             hasAllFilesAccess = hasAllFilesAccess,
                             externalStorageRoot = externalStorageRoot,
                             onClick = { onEdit(pair.id) },
-                            onSync = { vm.syncNow(pair.id) },
+                            onSync = { vm.syncNow(pair) },
                             onCancel = { vm.cancelSync(pair.id) },
-                            onToggle = { vm.setEnabled(pair, it) }
+                            onToggle = { vm.setEnabled(pair, it) },
+                            onOpenSyncLog = { logId -> onOpenSyncLog(pair.id, logId) }
                         )
                     }
                 }
@@ -218,10 +236,10 @@ private fun StatusExplanation(labelRes: Int, descriptionRes: Int) {
 }
 
 /** Renders the folder pair card UI from its current state and forwards user actions to the relevant callbacks. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FolderPairCard(
     pair: FolderPair,
+    syncLogs: List<SyncLog>,
     active: ActiveSync?,
     accounts: Map<Long, Account>?,
     hasAllFilesAccess: Boolean,
@@ -229,8 +247,26 @@ private fun FolderPairCard(
     onClick: () -> Unit,
     onSync: () -> Unit,
     onCancel: () -> Unit,
-    onToggle: (Boolean) -> Unit
+    onToggle: (Boolean) -> Unit,
+    onOpenSyncLog: (Long) -> Unit
 ) {
+    val latestLog = syncLogs.firstOrNull { it.endTime == pair.lastSyncTime }
+    val lastRunStatus = when {
+        latestLog?.success == true -> stringResource(R.string.sync_log_state_succeeded)
+        latestLog != null -> latestLog.message.ifBlank {
+            pair.lastStatus.ifBlank { stringResource(R.string.sync_log_state_failed) }
+        }
+        pair.lastStatus.isNotBlank() -> pair.lastStatus
+        else -> null
+    }
+    val lastRunTimestamp = pair.lastSyncTime.takeIf { it > 0 }?.let(::formatTimestamp)
+    val lastRunLabel = if (lastRunTimestamp == null) {
+        stringResource(R.string.status_not_synced)
+    } else {
+        lastRunStatus?.let { stringResource(R.string.last_sync_with_status, lastRunTimestamp, it) }
+            ?: lastRunTimestamp
+    }
+    val failedSyncLogs = failedSyncLogsForPair(syncLogs)
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -244,12 +280,9 @@ private fun FolderPairCard(
                 }
                 Switch(checked = pair.enabled, onCheckedChange = onToggle)
             }
-            Text(
-                pair.configuredLocalFolders.joinToString(", "),
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            pair.configuredLocalFolders.forEach { folder ->
+                ScrollableFolderPath(folder)
+            }
             Text(
                 listOfNotNull(
                     modeLabel(pair),
@@ -285,13 +318,31 @@ private fun FolderPairCard(
                 )
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        "${formatTimestamp(pair.lastSyncTime)}  •  ${pair.lastStatus.ifBlank { stringResource(R.string.status_not_synced) }}",
+                        lastRunLabel,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     OutlinedButton(onClick = onSync, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                         Text(stringResource(R.string.start_immediately))
+                    }
+                }
+            }
+            if (failedSyncLogs.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.last_syncs),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+                failedSyncLogs.forEach { log ->
+                    androidx.compose.material3.TextButton(
+                        onClick = { onOpenSyncLog(log.id) },
+                        modifier = Modifier.align(Alignment.Start),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text(formatTimestamp(log.endTime))
                     }
                 }
             }
@@ -326,6 +377,7 @@ private fun SyncConditions(
                 FolderPairSyncConditions.Condition.NETWORK_REQUIRED -> R.string.sync_condition_network_required
                 FolderPairSyncConditions.Condition.LAN_WIFI_REQUIRED -> R.string.sync_condition_lan_wifi_required
                 FolderPairSyncConditions.Condition.CHARGING_REQUIRED -> R.string.sync_condition_charging_required
+                FolderPairSyncConditions.Condition.DEVICE_IDLE_REQUIRED -> R.string.sync_condition_device_idle_required
                 FolderPairSyncConditions.Condition.NO_SCHEDULED_DAYS -> R.string.sync_condition_no_scheduled_days
                 FolderPairSyncConditions.Condition.SCHEDULED_RUN -> R.string.sync_condition_scheduled
             }
@@ -339,6 +391,13 @@ private fun SyncConditions(
 @Composable
 private fun ActiveSyncSection(active: ActiveSync, onCancel: () -> Unit) {
     Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (active.isScheduled) {
+            Text(
+                stringResource(R.string.scheduled_run),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
         if (active.indeterminate) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
         } else {
@@ -357,7 +416,6 @@ private fun ActiveSyncSection(active: ActiveSync, onCancel: () -> Unit) {
                 )
             } else {
                 Text(stringResource(R.string.sync_total_files, active.total), style = MaterialTheme.typography.labelSmall)
-                Text(stringResource(R.string.sync_completed_files, active.done), style = MaterialTheme.typography.labelSmall)
                 Text(
                     stringResource(R.string.sync_transferred_size, formatTransferredSize(active.transferredBytes)),
                     style = MaterialTheme.typography.labelSmall
@@ -388,6 +446,23 @@ private fun ActiveSyncSection(active: ActiveSync, onCancel: () -> Unit) {
                     )
                 }
             }
+            if (!active.isScheduled && active.logEntries.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.sync_current_log_entries),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                active.logEntries.takeLast(3).forEach { entry ->
+                    Text(
+                        liveSyncLogEntryText(entry),
+                        modifier = Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.Center
@@ -398,21 +473,42 @@ private fun ActiveSyncSection(active: ActiveSync, onCancel: () -> Unit) {
     }
 }
 
+/** Shows one configured source path on a single, right-aligned line, initially scrolled to its end. */
+@Composable
+private fun ScrollableFolderPath(folder: String) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val scrollState = rememberScrollState()
+        LaunchedEffect(folder, scrollState.maxValue) {
+            scrollState.scrollTo(scrollState.maxValue)
+        }
+        Text(
+            folder,
+            modifier = Modifier.fillMaxWidth().horizontalScroll(scrollState).widthIn(min = maxWidth),
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
 /** Renders the mode label UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun modeLabel(pair: FolderPair): String? = when (pair.syncMode) {
     SyncMode.BACKUP -> stringResource(R.string.backup)
+    SyncMode.RESTORE -> stringResource(R.string.restore_mode)
     SyncMode.TWO_WAY -> stringResource(R.string.sync_two_way)
     SyncMode.LEGACY -> null
 }
 
 /** Deletes orphans enabled from the selected storage. */
 private fun deleteOrphansEnabled(pair: FolderPair): Boolean =
-    pair.syncMode != SyncMode.BACKUP && pair.deleteOrphans
+    pair.syncMode != SyncMode.BACKUP && pair.syncMode != SyncMode.RESTORE && pair.deleteOrphans
 
 /** Provides the direction arrow result required by the folder pairs screen component. */
 private fun directionArrow(pair: FolderPair): String = when (pair.syncMode) {
     SyncMode.BACKUP -> "↑"
+    SyncMode.RESTORE -> "←"
     SyncMode.TWO_WAY -> "↔"
     SyncMode.LEGACY -> when (pair.direction) {
         SyncDirection.TO_REMOTE -> "→"

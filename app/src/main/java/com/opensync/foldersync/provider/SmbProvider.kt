@@ -44,7 +44,8 @@ class SmbProvider(
     private val domain: String,
     private val username: String,
     private val password: String,
-    rootPath: String
+    rootPath: String,
+    private val onActivityLog: (String) -> Unit = {}
 ) : StorageProvider {
 
     private var client: SMBClient? = null
@@ -57,6 +58,10 @@ class SmbProvider(
 
     /** Provides the require session result required by the smb provider component. */
     private fun requireSession(): Session = session ?: throw IOException("SMB not connected")
+
+    private fun logActivity(message: String) {
+        runCatching { onActivityLog("SMB $host:${if (port > 0) port else 445} $message") }
+    }
 
     /** Provides the with reconnect result required by the smb provider component. */
     private fun <T> withReconnect(retryTransportFailure: Boolean = true, action: () -> T): T {
@@ -101,60 +106,72 @@ class SmbProvider(
     override fun connect() {
         if (connection?.isConnected == true && session != null) return
         close()
-        ensureFullBouncyCastle()
-        val config = SmbConfig.builder()
-            .withTimeout(30, TimeUnit.SECONDS)
-            .build()
-        val c = SMBClient(config)
-
-        // Accept "server", "server.domain", or accidental UNC input like "\\server\share".
-        val cleanHost = host.trim().trim('\\', '/').substringBefore('\\').substringBefore('/')
-        val candidates = LinkedHashSet<String>().apply {
-            // AVM is migrating the local FRITZ!Box name from fritz.box to fritzbox.local.
-            // Keep the legacy name as a fallback for older routers / local DNS setups.
-            when (cleanHost.lowercase()) {
-                "fritz.box" -> {
-                    add("fritzbox.local")
-                    add("fritz.box")
-                }
-                else -> if (cleanHost.isNotEmpty()) add(cleanHost)
-            }
-            // Windows resolves short names via the domain suffix; Android doesn't, so try the FQDN.
-            if (!cleanHost.contains('.') && domain.isNotBlank()) add("$cleanHost.$domain")
-        }
-        val effectivePort = if (port > 0) port else 445
-
-        var established: Connection? = null
-        var lastError: Exception? = null
-        for (candidate in candidates) {
-            try {
-                established = c.connect(candidate, effectivePort)
-                break
-            } catch (e: Exception) {
-                lastError = e
-            }
-        }
-        if (established == null) {
-            runCatching { c.close() }
-            throw IOException(
-                "Can't reach SMB server '$cleanHost'. Use its full DNS name " +
-                    "(e.g. $cleanHost.your-domain) or its IP address. (${lastError?.message})"
-            )
-        }
-
-        val auth = if (username.isBlank()) {
-            AuthenticationContext.anonymous()
-        } else {
-            AuthenticationContext(username, password.toCharArray(), domain)
-        }
+        logActivity("connect requested root='$root'")
         try {
-            val authenticatedSession = established.authenticate(auth)
-            client = c
-            connection = established
-            session = authenticatedSession
+            ensureFullBouncyCastle()
+            val config = SmbConfig.builder()
+                .withTimeout(30, TimeUnit.SECONDS)
+                .build()
+            val c = SMBClient(config)
+
+            // Accept "server", "server.domain", or accidental UNC input like "\\server\share".
+            val cleanHost = host.trim().trim('\\', '/').substringBefore('\\').substringBefore('/')
+            val candidates = LinkedHashSet<String>().apply {
+                // AVM is migrating the local FRITZ!Box name from fritz.box to fritzbox.local.
+                // Keep the legacy name as a fallback for older routers / local DNS setups.
+                when (cleanHost.lowercase()) {
+                    "fritz.box" -> {
+                        add("fritzbox.local")
+                        add("fritz.box")
+                    }
+                    else -> if (cleanHost.isNotEmpty()) add(cleanHost)
+                }
+                // Windows resolves short names via the domain suffix; Android doesn't, so try the FQDN.
+                if (!cleanHost.contains('.') && domain.isNotBlank()) add("$cleanHost.$domain")
+            }
+            val effectivePort = if (port > 0) port else 445
+
+            var established: Connection? = null
+            var lastError: Exception? = null
+            for (candidate in candidates) {
+                logActivity("connection attempt host='$candidate' port=$effectivePort")
+                try {
+                    established = c.connect(candidate, effectivePort)
+                    logActivity("transport connected host='$candidate' port=$effectivePort")
+                    break
+                } catch (e: Exception) {
+                    lastError = e
+                    logActivity("connection failed host='$candidate': ${e.javaClass.simpleName}: ${e.message.orEmpty()}")
+                }
+            }
+            if (established == null) {
+                runCatching { c.close() }
+                throw IOException(
+                    "Can't reach SMB server '$cleanHost'. Use its full DNS name " +
+                        "(e.g. $cleanHost.your-domain) or its IP address. (${lastError?.message})"
+                )
+            }
+
+            try {
+                logActivity("authentication requested host='$cleanHost' anonymous=${username.isBlank()}")
+                val auth = if (username.isBlank()) {
+                    AuthenticationContext.anonymous()
+                } else {
+                    AuthenticationContext(username, password.toCharArray(), domain)
+                }
+                val authenticatedSession = established.authenticate(auth)
+                client = c
+                connection = established
+                session = authenticatedSession
+                logActivity("connected and authenticated host='$cleanHost'")
+            } catch (e: Exception) {
+                logActivity("authentication failed host='$cleanHost': ${e.javaClass.simpleName}: ${e.message.orEmpty()}")
+                runCatching { established.close(true) }
+                runCatching { c.close() }
+                throw e
+            }
         } catch (e: Exception) {
-            runCatching { established.close(true) }
-            runCatching { c.close() }
+            logActivity("connect failed: ${e.javaClass.simpleName}: ${e.message.orEmpty()}")
             throw e
         }
     }

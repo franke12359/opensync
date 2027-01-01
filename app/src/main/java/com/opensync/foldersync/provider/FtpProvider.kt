@@ -10,6 +10,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.time.Duration
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -53,7 +54,9 @@ class FtpProvider(
                 (c as FTPSClient).trustManager = TrustManagerUtils.getAcceptAllTrustManager()
             }
             c.connectTimeout = 20_000
+            c.setDataTimeout(Duration.ofMillis(ProviderTimeouts.TRANSFER_TIMEOUT_MILLIS))
             c.connect(host, if (port > 0) port else 21)
+            c.soTimeout = ProviderTimeouts.TRANSFER_TIMEOUT_MILLIS.toInt()
             if (!FTPReply.isPositiveCompletion(c.replyCode)) {
                 c.disconnect()
                 throw IOException("FTP connect failed: ${c.replyString}")

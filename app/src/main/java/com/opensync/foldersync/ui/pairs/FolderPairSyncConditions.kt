@@ -19,6 +19,7 @@ internal object FolderPairSyncConditions {
         NETWORK_REQUIRED,
         LAN_WIFI_REQUIRED,
         CHARGING_REQUIRED,
+        DEVICE_IDLE_REQUIRED,
         NO_SCHEDULED_DAYS,
         SCHEDULED_RUN
     }
@@ -70,7 +71,8 @@ internal object FolderPairSyncConditions {
         if (pair.remoteAccountId != null) {
             add(if (pair.requireWifi) Condition.LAN_WIFI_REQUIRED else Condition.NETWORK_REQUIRED)
         }
-        if (pair.requireCharging) add(Condition.CHARGING_REQUIRED)
+        if (pair.requireCharging || pair.requireDeviceIdle) add(Condition.CHARGING_REQUIRED)
+        if (pair.requireDeviceIdle) add(Condition.DEVICE_IDLE_REQUIRED)
     }
 
     /** Checks whether either locally accessed side is inside Android's shared external storage. */

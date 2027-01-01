@@ -11,9 +11,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
     entities = [
         Account::class, FolderPair::class, SyncLog::class, SyncStateEntry::class,
-        DestinationSnapshotEntry::class, DestinationSnapshotMeta::class
+        DestinationSnapshotEntry::class, DestinationSnapshotMeta::class,
+        SyncSourceSnapshotEntry::class, SyncSourceSnapshotMeta::class
     ],
-    version = 13,
+    version = 18,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -28,6 +29,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun syncStateDao(): SyncStateDao
     /** Provides the cached destination listing used to avoid repeated scans. */
     abstract fun destinationSnapshotDao(): DestinationSnapshotDao
+    /** Provides successful local-source snapshots used to avoid unchanged remote syncs. */
+    abstract fun syncSourceSnapshotDao(): SyncSourceSnapshotDao
 
     companion object {
         /** Adds time-of-day scheduling columns; keeps existing interval pairs working. */
@@ -159,13 +162,63 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Adds IPSec VPN connection support columns to accounts. */
+        private val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE accounts ADD COLUMN useVpn INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE accounts ADD COLUMN vpnType TEXT NOT NULL DEFAULT 'IPSEC_XAUTH_PSK'")
+                db.execSQL("ALTER TABLE accounts ADD COLUMN vpnServer TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE accounts ADD COLUMN vpnIpsecIdentifier TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE accounts ADD COLUMN vpnPskEnc TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE accounts ADD COLUMN vpnUsername TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE accounts ADD COLUMN vpnPasswordEnc TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /** Adds the selected official WireGuard tunnel name to remote accounts. */
+        private val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE accounts ADD COLUMN wireGuardTunnelName TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /** Adds the optional device-idle constraint to each folder-pair schedule. */
+        private val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE folder_pairs ADD COLUMN requireDeviceIdle INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** Adds the option to omit dot-prefixed entries from a folder-pair sync. */
+        private val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE folder_pairs ADD COLUMN ignoreDotFiles INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /** Stores local-source metadata only after a successful unidirectional sync. */
+        private val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS sync_source_snapshot_entries (" +
+                        "pairId INTEGER NOT NULL, relPath TEXT NOT NULL, isDirectory INTEGER NOT NULL, " +
+                        "size INTEGER NOT NULL, modifiedTime INTEGER NOT NULL, PRIMARY KEY(pairId, relPath))"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS sync_source_snapshot_meta (" +
+                        "pairId INTEGER NOT NULL, configKey TEXT NOT NULL, PRIMARY KEY(pairId))"
+                )
+            }
+        }
+
         /** Builds the requested value from the supplied inputs. */
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "opensync.db")
                 .addMigrations(
                     MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
                     MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-                    MIGRATION_11_12, MIGRATION_12_13
+                    MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
+                    MIGRATION_16_17, MIGRATION_17_18
                 )
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()

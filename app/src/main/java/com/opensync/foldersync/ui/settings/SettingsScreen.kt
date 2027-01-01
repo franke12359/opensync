@@ -1,12 +1,9 @@
-package com.opensync.foldersync.ui.settings
+ package com.opensync.foldersync.ui.settings
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import com.opensync.foldersync.ui.common.verticalScrollbar
@@ -56,11 +54,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.core.content.ContextCompat
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -72,16 +70,17 @@ import com.opensync.foldersync.backup.BackupEmailConfig
 import com.opensync.foldersync.backup.BackupEmailSender
 import com.opensync.foldersync.backup.SettingsBackup
 import com.opensync.foldersync.backup.truncateReadmeBeforeThirdHeading
+import com.opensync.foldersync.data.SyncLogRetention
 import com.opensync.foldersync.ui.PermissionUtil
+import com.opensync.foldersync.ui.WireGuardAccessState
 import com.opensync.foldersync.ui.common.DialogCloseButton
+import com.opensync.foldersync.ui.common.LogViewerDialog
 import com.opensync.foldersync.ui.folderPairScheduleLabel
 import com.opensync.foldersync.ui.notes.MarkdownView
 import com.opensync.foldersync.sync.SyncScheduleRegistrationPolicy
 import com.opensync.foldersync.update.AppPrefs
 import com.opensync.foldersync.update.AppUpdater
 import com.opensync.foldersync.update.UpdateChecker
-import java.text.DateFormat
-import java.util.Date
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
@@ -170,6 +169,9 @@ class SettingsViewModel : ViewModel() {
     private val _conciseDiagnosticLogging = MutableStateFlow(prefs.conciseDiagnosticLogging)
     val conciseDiagnosticLogging = _conciseDiagnosticLogging.asStateFlow()
 
+    private val _syncLogRetention = MutableStateFlow(prefs.syncLogRetention)
+    val syncLogRetention = _syncLogRetention.asStateFlow()
+
     val folderPairs = Graph.database.folderPairDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -181,7 +183,7 @@ class SettingsViewModel : ViewModel() {
 
     /** Enqueues a one-time run for every configured folder pair. */
     fun syncAllNow(onEnqueued: () -> Unit) = viewModelScope.launch {
-        Graph.database.folderPairDao().getAll().forEach { Graph.syncManager.enqueueOneTime(it.id) }
+        Graph.database.folderPairDao().getAll().forEach { Graph.syncManager.enqueueOneTime(it) }
         onEnqueued()
     }
 
@@ -311,6 +313,7 @@ class SettingsViewModel : ViewModel() {
             _source.value = UpdateSource(prefs.updateOwner, prefs.updateRepo)
             _backupMail.value = readBackupMailSettings()
             _conciseDiagnosticLogging.value = prefs.conciseDiagnosticLogging
+            _syncLogRetention.value = prefs.syncLogRetention
             AppUpdater.sourceChanged()
             result.summary()
         }.getOrElse { it.message ?: Graph.appContext.getString(R.string.settings_load_error) }
@@ -346,6 +349,16 @@ class SettingsViewModel : ViewModel() {
     fun setConciseDiagnosticLogging(v: Boolean) {
         prefs.conciseDiagnosticLogging = v
         _conciseDiagnosticLogging.value = v
+    }
+
+    /** Saves the selected sync-log retention and immediately removes expired completed entries. */
+    fun setSyncLogRetention(days: Int) {
+        val value = SyncLogRetention(days)
+        prefs.syncLogRetention = value
+        _syncLogRetention.value = value
+        viewModelScope.launch {
+            value.cutoff(System.currentTimeMillis())?.let { Graph.database.syncLogDao().deleteExpiredBefore(it) }
+        }
     }
 
     /** Stores the destination address for backup reports. */
@@ -503,6 +516,7 @@ fun SettingsScreen(
     val source by vm.source.collectAsState()
     val backupMail by vm.backupMail.collectAsState()
     val conciseDiagnosticLogging by vm.conciseDiagnosticLogging.collectAsState()
+    val syncLogRetention by vm.syncLogRetention.collectAsState()
     val folderPairs by vm.folderPairs.collectAsState()
     val systemScheduleSnapshot by vm.systemScheduleSnapshot.collectAsState()
     val diagnosticLogContent by vm.diagnosticLogContent.collectAsState()
@@ -528,7 +542,7 @@ fun SettingsScreen(
         ActivityResultContracts.StartActivityForResult()
     ) { filesGranted = PermissionUtil.hasAllFilesAccess() }
 
-    var notifGranted by remember { mutableStateOf(hasNotificationPermission(context)) }
+    var notifGranted by remember { mutableStateOf(PermissionUtil.hasNotificationPermission(context)) }
     val notifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted -> notifGranted = granted }
@@ -539,10 +553,15 @@ fun SettingsScreen(
         if (UpdateChecker.canInstall(context)) vm.downloadAndInstall()
     }
 
-    var batteryUnrestricted by remember { mutableStateOf(isIgnoringBattery(context)) }
+    var batteryUnrestricted by remember { mutableStateOf(PermissionUtil.isIgnoringBatteryOptimizations(context)) }
     val batteryLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
-    ) { batteryUnrestricted = isIgnoringBattery(context) }
+    ) { batteryUnrestricted = PermissionUtil.isIgnoringBatteryOptimizations(context) }
+
+    var wireGuardAccess by remember { mutableStateOf(PermissionUtil.wireGuardAccessState(context)) }
+    val wireGuardPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { wireGuardAccess = PermissionUtil.wireGuardAccessState(context) }
 
     val backupStatus by vm.backupStatus.collectAsState()
     // Saving asks for the passphrase first, then where to put the file; loading is the other way round.
@@ -552,6 +571,10 @@ fun SettingsScreen(
     var infoDialog by remember { mutableStateOf<SettingsInfoDialog?>(null) }
     var showReadmeDialog by remember { mutableStateOf(false) }
     var showDiagnosticLogDialog by remember { mutableStateOf(false) }
+    var showBackupEmailSettingsDialog by remember { mutableStateOf(false) }
+    var showSyncLogRetentionDialog by remember { mutableStateOf(false) }
+    var showBackgroundReliabilityDialog by remember { mutableStateOf(false) }
+    var syncLogRetentionDraft by remember { mutableStateOf("") }
     var showSchedulesDialog by remember { mutableStateOf(false) }
     var readmeContent by remember { mutableStateOf("") }
     var readmeLoading by remember { mutableStateOf(false) }
@@ -566,7 +589,8 @@ fun SettingsScreen(
         scope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
-                    context.assets.open(asset).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    Graph.documentation.get(asset) ?:
+                        context.assets.open(asset).bufferedReader(Charsets.UTF_8).use { it.readText() }
                 }
             }
             readmeContent = result.getOrDefault("")
@@ -606,297 +630,394 @@ fun SettingsScreen(
                 .verticalScroll(scrollState),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(stringResource(R.string.permissions), style = MaterialTheme.typography.titleMedium)
-            SettingRow(
-                title = stringResource(R.string.all_files_access),
-                subtitle = stringResource(if (filesGranted) R.string.granted else R.string.required_browse_sync),
-                actionLabel = if (filesGranted) null else stringResource(R.string.grant),
-                onAction = { filesLauncher.launch(PermissionUtil.allFilesIntent(context)) }
-            )
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            SettingsSection {
+                Text(stringResource(R.string.permissions), style = MaterialTheme.typography.titleMedium)
+                SettingRow(
+                    title = stringResource(R.string.all_files_access),
+                    subtitle = stringResource(if (filesGranted) R.string.granted else R.string.required_browse_sync),
+                    actionLabel = if (filesGranted) null else stringResource(R.string.grant),
+                    onAction = { filesLauncher.launch(PermissionUtil.allFilesIntent(context)) }
+                )
                 SettingRow(
                     title = stringResource(R.string.notifications),
-                    subtitle = stringResource(if (notifGranted) R.string.granted else R.string.show_sync_notifications),
-                    actionLabel = if (notifGranted) null else stringResource(R.string.enable),
-                    onAction = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                )
-            }
-
-            HorizontalDivider()
-            Text(stringResource(R.string.app_language), style = MaterialTheme.typography.titleMedium)
-            Text(
-                stringResource(R.string.app_language_description),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            OutlinedButton(
-                onClick = { showLanguageDialog = true },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(selectedLanguage.labelRes))
-            }
-
-            HorizontalDivider()
-            Text(stringResource(R.string.backup), style = MaterialTheme.typography.titleMedium)
-            Button(onClick = { vm.syncAllNow(onOpenFolderPairs) }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.sync_all_pairs_now))
-            }
-            OutlinedButton(onClick = { showSchedulesDialog = true }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.folder_pair_schedules))
-            }
-
-            HorizontalDivider()
-            Text(stringResource(R.string.backup_email_smtp), style = MaterialTheme.typography.titleMedium)
-            Text(
-                stringResource(R.string.backup_email_description),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(stringResource(R.string.send_reports_after_backup))
-                Switch(checked = backupMail.enabled, onCheckedChange = vm::setBackupEmailEnabled)
-            }
-            if (backupMail.enabled) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.limit_backup_emails_daily))
-                        Text(
-                            stringResource(R.string.limit_backup_emails_daily_description),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = backupMail.dailyLimitEnabled,
-                        onCheckedChange = vm::setBackupEmailDailyLimitEnabled
-                    )
-                }
-                OutlinedTextField(
-                    value = backupMail.recipient,
-                    onValueChange = vm::setBackupEmailRecipient,
-                    label = { Text(stringResource(R.string.recipient_email)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = backupMail.host,
-                    onValueChange = vm::setBackupSmtpHost,
-                    label = { Text(stringResource(R.string.smtp_server)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = backupMail.port,
-                    onValueChange = vm::setBackupSmtpPort,
-                    label = { Text(stringResource(R.string.smtp_port)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = backupMail.sender,
-                    onValueChange = vm::setBackupSmtpSender,
-                    label = { Text(stringResource(R.string.sender_email)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = backupMail.username,
-                    onValueChange = vm::setBackupSmtpUsername,
-                    label = { Text(stringResource(R.string.smtp_username_optional)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                var smtpPassword by remember(backupMail.password) { mutableStateOf(backupMail.password) }
-                var showSmtpPassword by remember { mutableStateOf(false) }
-                OutlinedTextField(
-                    value = smtpPassword,
-                    onValueChange = { value ->
-                        smtpPassword = value
-                        if (value.isNotEmpty()) vm.setBackupSmtpPassword(value)
-                    },
-                    label = { Text(stringResource(R.string.smtp_password_optional)) },
-                    placeholder = { if (backupMail.hasPassword) Text(stringResource(R.string.saved_enter_new_password)) },
-                    visualTransformation = if (showSmtpPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { showSmtpPassword = !showSmtpPassword }) {
-                            Icon(
-                                imageVector = if (showSmtpPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                contentDescription = stringResource(if (showSmtpPassword) R.string.hide else R.string.show)
-                            )
+                    subtitle = stringResource(
+                        when {
+                            !notificationPermissionRequired() -> R.string.permission_not_required
+                            notifGranted -> R.string.granted
+                            else -> R.string.show_sync_notifications
                         }
-                    },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    ),
+                    actionLabel = if (notifGranted || !notificationPermissionRequired()) {
+                        null
+                    } else stringResource(R.string.enable),
+                    onAction = {
+                        if (notificationPermissionRequired()) {
+                            notifLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.use_implicit_tls))
-                        Text(
-                            stringResource(if (backupMail.implicitTls) R.string.typically_port_465 else R.string.require_starttls_port_587),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                SettingRow(
+                    title = stringResource(R.string.background_work_permission),
+                    subtitle = stringResource(R.string.background_work_permission_status),
+                    actionLabel = null,
+                    onAction = {}
+                )
+                SettingRow(
+                    title = stringResource(R.string.battery_optimization),
+                    subtitle = stringResource(if (batteryUnrestricted) R.string.battery_unrestricted else R.string.battery_optimized),
+                    actionLabel = if (batteryUnrestricted) null else stringResource(R.string.background_reliability_details),
+                    onAction = { showBackgroundReliabilityDialog = true }
+                )
+                SettingRow(
+                    title = stringResource(R.string.wireguard_system_access),
+                    subtitle = stringResource(
+                        when (wireGuardAccess) {
+                            WireGuardAccessState.NOT_INSTALLED -> R.string.wireguard_not_installed
+                            WireGuardAccessState.CONTROL_API_UNAVAILABLE -> R.string.wireguard_control_api_unavailable
+                            WireGuardAccessState.PERMISSION_REQUIRED -> R.string.wireguard_permission_required
+                            WireGuardAccessState.PERMISSION_GRANTED -> R.string.wireguard_permission_granted
+                        }
+                    ),
+                    actionLabel = if (wireGuardAccess == WireGuardAccessState.PERMISSION_REQUIRED) {
+                        stringResource(R.string.grant)
+                    } else null,
+                    onAction = {
+                        if (wireGuardAccess == WireGuardAccessState.PERMISSION_REQUIRED) {
+                            wireGuardPermissionLauncher.launch(PermissionUtil.WIREGUARD_CONTROL_PERMISSION)
+                        }
                     }
-                    Switch(
-                        checked = backupMail.implicitTls,
-                        onCheckedChange = vm::setBackupSmtpImplicitTls
-                    )
-                }
-                OutlinedButton(
-                    onClick = vm::saveAndTestBackupEmail,
-                    enabled = !backupEmailTesting,
-                    modifier = Modifier.fillMaxWidth()
+                )
+                if (wireGuardAccess == WireGuardAccessState.PERMISSION_REQUIRED ||
+                    wireGuardAccess == WireGuardAccessState.PERMISSION_GRANTED
                 ) {
-                    if (backupEmailTesting) {
-                        CircularProgressIndicator(
-                            Modifier.padding(end = 8.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Text(stringResource(R.string.save_and_test_backup_email))
-                }
-                backupEmailTestStatus?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            }
-
-            HorizontalDivider()
-            Button(
-                onClick = {
-                    showDiagnosticLogDialog = true
-                    vm.loadDiagnosticLog()
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.diagnostic_log_button))
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.concise_diagnostic_logging))
                     Text(
-                        stringResource(R.string.concise_diagnostic_logging_description),
+                        stringResource(R.string.wireguard_remote_control_help),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(
-                    checked = conciseDiagnosticLogging,
-                    onCheckedChange = vm::setConciseDiagnosticLogging
+            }
+
+            SettingsSection {
+                Text(stringResource(R.string.app_language), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.app_language_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = { showLanguageDialog = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(selectedLanguage.labelRes))
+                }
+            }
+
+            SettingsSection {
+                Text(stringResource(R.string.backup), style = MaterialTheme.typography.titleMedium)
+                Button(onClick = { vm.syncAllNow(onOpenFolderPairs) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.sync_all_pairs_now))
+                }
+                OutlinedButton(onClick = { showSchedulesDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.folder_pair_schedules))
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(stringResource(R.string.backup_email_smtp), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.backup_email_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(stringResource(R.string.send_reports_after_backup), modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = backupMail.enabled,
+                        onCheckedChange = vm::setBackupEmailEnabled
+                    )
+                }
+                OutlinedButton(
+                    onClick = { showBackupEmailSettingsDialog = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.backup_email_settings))
+                }
+            }
+            if (showBackupEmailSettingsDialog) {
+                AlertDialog(
+                    onDismissRequest = { showBackupEmailSettingsDialog = false },
+                    title = {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.backup_email_smtp), modifier = Modifier.weight(1f))
+                            DialogCloseButton(onClick = { showBackupEmailSettingsDialog = false })
+                        }
+                    },
+                    text = {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 520.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(stringResource(R.string.limit_backup_emails_daily))
+                                    Text(
+                                        stringResource(R.string.limit_backup_emails_daily_description),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = backupMail.dailyLimitEnabled,
+                                    onCheckedChange = vm::setBackupEmailDailyLimitEnabled
+                                )
+                            }
+                            OutlinedTextField(
+                                value = backupMail.recipient,
+                                onValueChange = vm::setBackupEmailRecipient,
+                                label = { Text(stringResource(R.string.recipient_email)) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = backupMail.host,
+                                onValueChange = vm::setBackupSmtpHost,
+                                label = { Text(stringResource(R.string.smtp_server)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = backupMail.port,
+                                onValueChange = vm::setBackupSmtpPort,
+                                label = { Text(stringResource(R.string.smtp_port)) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = backupMail.sender,
+                                onValueChange = vm::setBackupSmtpSender,
+                                label = { Text(stringResource(R.string.sender_email)) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = backupMail.username,
+                                onValueChange = vm::setBackupSmtpUsername,
+                                label = { Text(stringResource(R.string.smtp_username_optional)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            var smtpPassword by remember(backupMail.password) { mutableStateOf(backupMail.password) }
+                            var showSmtpPassword by remember { mutableStateOf(false) }
+                            OutlinedTextField(
+                                value = smtpPassword,
+                                onValueChange = { value ->
+                                    smtpPassword = value
+                                    if (value.isNotEmpty()) vm.setBackupSmtpPassword(value)
+                                },
+                                label = { Text(stringResource(R.string.smtp_password_optional)) },
+                                placeholder = { if (backupMail.hasPassword) Text(stringResource(R.string.saved_enter_new_password)) },
+                                visualTransformation = if (showSmtpPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { showSmtpPassword = !showSmtpPassword }) {
+                                        Icon(
+                                            imageVector = if (showSmtpPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                            contentDescription = stringResource(if (showSmtpPassword) R.string.hide else R.string.show)
+                                        )
+                                    }
+                                },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(stringResource(R.string.use_implicit_tls))
+                                    Text(
+                                        stringResource(if (backupMail.implicitTls) R.string.typically_port_465 else R.string.require_starttls_port_587),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = backupMail.implicitTls,
+                                    onCheckedChange = vm::setBackupSmtpImplicitTls
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = vm::saveAndTestBackupEmail,
+                                enabled = !backupEmailTesting,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (backupEmailTesting) {
+                                    CircularProgressIndicator(
+                                        Modifier.padding(end = 8.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Text(stringResource(R.string.save_and_test_backup_email))
+                            }
+                            backupEmailTestStatus?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showBackupEmailSettingsDialog = false }) {
+                            Text(stringResource(R.string.save))
+                        }
+                    }
                 )
             }
 
-            HorizontalDivider()
-            Text(stringResource(R.string.move_to_new_phone), style = MaterialTheme.typography.titleMedium)
-            Text(
-                stringResource(R.string.move_settings_description),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Button(onClick = { askExportPassphrase = true }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.save_settings_to_file))
-            }
-            OutlinedButton(onClick = { importLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.load_settings_from_file))
-            }
-            backupStatus?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            SettingsSection {
+                Button(
+                    onClick = {
+                        showDiagnosticLogDialog = true
+                        vm.loadDiagnosticLog()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(stringResource(R.string.diagnostic_log_button))
+                }
 
-            HorizontalDivider()
-            Text(stringResource(R.string.background_reliability), style = MaterialTheme.typography.titleMedium)
-            Text(
-                stringResource(R.string.background_reliability_description),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            SettingRow(
-                title = stringResource(R.string.battery_optimization),
-                subtitle = stringResource(if (batteryUnrestricted) R.string.battery_unrestricted else R.string.battery_optimized),
-                actionLabel = if (batteryUnrestricted) null else stringResource(R.string.allow),
-                onAction = { runCatching { batteryLauncher.launch(ignoreBatteryIntent(context)) } }
-            )
-            Text(
-                stringResource(R.string.samsung_battery_help),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            HorizontalDivider()
-            Text(stringResource(R.string.app_updates_github), style = MaterialTheme.typography.titleMedium)
-            Text(
-                stringResource(R.string.app_updates_description),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            OutlinedTextField(
-                value = source.owner,
-                onValueChange = vm::setOwner,
-                label = { Text(stringResource(R.string.github_owner_username)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = source.repo,
-                onValueChange = vm::setRepo,
-                label = { Text(stringResource(R.string.repository_name)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Text(stringResource(R.string.installed_version, AppUpdater.currentVersion), style = MaterialTheme.typography.bodyMedium)
-
-            Button(
-                onClick = { vm.checkForUpdates() },
-                enabled = !updateState.checking && !updateState.downloading,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (updateState.checking) {
-                    CircularProgressIndicator(
-                        Modifier.padding(end = 8.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.concise_diagnostic_logging))
+                        Text(
+                            stringResource(R.string.concise_diagnostic_logging_description),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = conciseDiagnosticLogging,
+                        onCheckedChange = vm::setConciseDiagnosticLogging
                     )
                 }
-                Text(stringResource(R.string.check_for_updates))
+
+                Text(stringResource(R.string.sync_log_retention_title), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.sync_log_retention_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = {
+                        syncLogRetentionDraft = syncLogRetention.days.toString()
+                        showSyncLogRetentionDialog = true
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        if (syncLogRetention.days == 0) stringResource(R.string.sync_log_retention_never)
+                        else stringResource(R.string.sync_log_retention_days, syncLogRetention.days)
+                    )
+                }
             }
 
-            updateState.status?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            SettingsSection {
+                Text(stringResource(R.string.move_to_new_phone), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.move_settings_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Button(onClick = { askExportPassphrase = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.save_settings_to_file))
+                }
+                OutlinedButton(onClick = { importLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.load_settings_from_file))
+                }
+                backupStatus?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            }
 
-            if (updateState.available != null) {
-                if (updateState.downloading) {
-                    LinearProgressIndicator(
-                        progress = { updateState.progress / 100f },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text("${updateState.progress}%", style = MaterialTheme.typography.labelMedium)
-                } else {
-                    Button(
-                        onClick = {
-                            if (UpdateChecker.canInstall(context)) {
-                                vm.downloadAndInstall()
-                            } else {
-                                installSettingsLauncher.launch(UpdateChecker.unknownSourcesIntent(context))
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.download_install, updateState.available!!.tag))
+            SettingsSection {
+                Text(stringResource(R.string.app_updates_github), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.app_updates_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = source.owner,
+                    onValueChange = vm::setOwner,
+                    label = { Text(stringResource(R.string.github_owner_username)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = source.repo,
+                    onValueChange = vm::setRepo,
+                    label = { Text(stringResource(R.string.repository_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(stringResource(R.string.installed_version, AppUpdater.currentVersion), style = MaterialTheme.typography.bodyMedium)
+
+                Button(
+                    onClick = { vm.checkForUpdates() },
+                    enabled = !updateState.checking && !updateState.downloading,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (updateState.checking) {
+                        CircularProgressIndicator(
+                            Modifier.padding(end = 8.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    }
+                    Text(stringResource(R.string.check_for_updates))
+                }
+
+                updateState.status?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+
+                if (updateState.available != null) {
+                    if (updateState.downloading) {
+                        LinearProgressIndicator(
+                            progress = { updateState.progress / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("${updateState.progress}%", style = MaterialTheme.typography.labelMedium)
+                    } else {
+                        Button(
+                            onClick = {
+                                if (UpdateChecker.canInstall(context)) {
+                                    vm.downloadAndInstall()
+                                } else {
+                                    installSettingsLauncher.launch(UpdateChecker.unknownSourcesIntent(context))
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(stringResource(R.string.download_install, updateState.available!!.tag))
+                        }
                     }
                 }
             }
@@ -964,6 +1085,40 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {}
+        )
+    }
+
+    if (showBackgroundReliabilityDialog) {
+        AlertDialog(
+            onDismissRequest = { showBackgroundReliabilityDialog = false },
+            title = {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.background_reliability),
+                        modifier = Modifier.weight(1f)
+                    )
+                    DialogCloseButton(onClick = { showBackgroundReliabilityDialog = false })
+                }
+            },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(stringResource(R.string.background_reliability_description))
+                    Text(stringResource(R.string.samsung_battery_help))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showBackgroundReliabilityDialog = false
+                        runCatching { batteryLauncher.launch(ignoreBatteryIntent(context)) }
+                    }
+                ) {
+                    Text(stringResource(R.string.allow_unrestricted_background_use))
+                }
+            }
         )
     }
 
@@ -1075,7 +1230,9 @@ fun SettingsScreen(
                     } else {
                         folderPairs.forEach { pair ->
                             val expected = SyncScheduleRegistrationPolicy.isExpected(pair)
-                            val hasSystemWork = scheduleSnapshot?.entries?.any { it.pairId == pair.id } == true
+                            val systemWork = scheduleSnapshot?.entries
+                                ?.firstOrNull { it.pairId == pair.id }
+                            val hasSystemWork = systemWork != null
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(pair.name, style = MaterialTheme.typography.titleSmall)
                                 Text(
@@ -1100,6 +1257,19 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (expected && systemWork != null) {
+                                    val nextRun = systemWork.nextScheduleTimeMillis?.let { timestamp ->
+                                        stringResource(
+                                            R.string.system_scheduled_sync_next_run,
+                                            formatSystemScheduleTime(timestamp)
+                                        )
+                                    } ?: stringResource(R.string.system_scheduled_sync_next_run_unknown)
+                                    Text(
+                                        nextRun,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
@@ -1129,8 +1299,7 @@ fun SettingsScreen(
                             val nextRun = entry.nextScheduleTimeMillis?.let { timestamp ->
                                 stringResource(
                                     R.string.system_scheduled_sync_next_run,
-                                    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-                                        .format(Date(timestamp))
+                                    formatSystemScheduleTime(timestamp)
                                 )
                             } ?: stringResource(R.string.system_scheduled_sync_next_run_unknown)
                             Text(
@@ -1171,67 +1340,65 @@ fun SettingsScreen(
     }
 
     if (showDiagnosticLogDialog) {
-        AlertDialog(
-            onDismissRequest = { showDiagnosticLogDialog = false },
-            title = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        stringResource(R.string.diagnostic_log_title),
-                        modifier = Modifier.weight(1f)
-                    )
-                    DialogCloseButton(onClick = { showDiagnosticLogDialog = false })
-                }
+        LogViewerDialog(
+            title = stringResource(R.string.diagnostic_log_title),
+            text = diagnosticLogContent,
+            emptyText = stringResource(R.string.diagnostic_log_empty),
+            copyLabel = stringResource(R.string.diagnostic_log_copy),
+            emailLabel = stringResource(R.string.diagnostic_log_email),
+            emailEnabled = vm.canSendDiagnosticLog(),
+            sending = diagnosticLogSending,
+            status = diagnosticLogStatus,
+            clearLabel = stringResource(R.string.diagnostic_log_clear),
+            onDismiss = { showDiagnosticLogDialog = false },
+            onCopy = {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("OpenSync diagnostic log", diagnosticLogContent))
+                vm.markDiagnosticLogCopied()
             },
+            onEmail = { vm.sendDiagnosticLog() },
+            onClear = { vm.clearDiagnosticLog() }
+        )
+    }
+
+    if (showSyncLogRetentionDialog) {
+        val retentionDays = syncLogRetentionDraft.toIntOrNull()?.takeIf { it >= 0 }
+        AlertDialog(
+            onDismissRequest = { showSyncLogRetentionDialog = false },
+            title = { Text(stringResource(R.string.sync_log_retention_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = syncLogRetentionDraft,
+                        onValueChange = { value ->
+                            if (value.all { it in '0'..'9' }) syncLogRetentionDraft = value
+                        },
+                        label = { Text(stringResource(R.string.sync_log_retention_days_label)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Text(
-                        diagnosticLogContent.ifBlank { stringResource(R.string.diagnostic_log_empty) },
-                        modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                        stringResource(R.string.sync_log_retention_description),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             },
             confirmButton = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                TextButton(
+                    onClick = {
+                        retentionDays?.let(vm::setSyncLogRetention)
+                        showSyncLogRetentionDialog = false
+                    },
+                    enabled = retentionDays != null
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("OpenSync diagnostic log", diagnosticLogContent))
-                                vm.markDiagnosticLogCopied()
-                            },
-                            enabled = diagnosticLogContent.isNotBlank()
-                        ) { Text(stringResource(R.string.diagnostic_log_copy)) }
-                        if (vm.canSendDiagnosticLog()) {
-                            OutlinedButton(
-                                onClick = { vm.sendDiagnosticLog() },
-                                enabled = !diagnosticLogSending && diagnosticLogContent.isNotBlank()
-                            ) {
-                                if (diagnosticLogSending) CircularProgressIndicator(Modifier.padding(end = 6.dp), strokeWidth = 2.dp)
-                                Text(stringResource(R.string.diagnostic_log_email))
-                            }
-                        }
-                    }
-                    Row {
-                        OutlinedButton(onClick = { vm.clearDiagnosticLog() }) {
-                            Text(stringResource(R.string.diagnostic_log_clear))
-                        }
-                    }
-                    diagnosticLogStatus?.let {
-                        Text(
-                            it,
-                            modifier = Modifier.fillMaxWidth(),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
+                    Text(stringResource(R.string.save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSyncLogRetentionDialog = false }) {
+                    Text(stringResource(R.string.cancel))
                 }
             }
         )
@@ -1302,6 +1469,23 @@ private fun PassphraseDialog(
     )
 }
 
+@Composable
+private fun SettingsSection(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        content()
+    }
+}
+
+/** Reports whether this Android version requires runtime notification permission. */
+private fun notificationPermissionRequired(): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
 /** Displays a setting label and optional action button in one aligned row. */
 @Composable
 private fun SettingRow(
@@ -1320,19 +1504,6 @@ private fun SettingRow(
             Button(onClick = onAction) { Text(actionLabel) }
         }
     }
-}
-
-/** Returns whether this API level requires notification permission and it is already granted. */
-private fun hasNotificationPermission(context: android.content.Context): Boolean =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
-    } else true
-
-/** Checks whether Android currently exempts the app from battery-optimization restrictions. */
-private fun isIgnoringBattery(context: Context): Boolean {
-    val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-    return pm.isIgnoringBatteryOptimizations(context.packageName)
 }
 
 /** Creates the system-settings intent used to request the battery-optimization exemption. */

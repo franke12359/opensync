@@ -20,6 +20,7 @@ enum class SyncDirection(val label: String) {
 
 enum class SyncMode(val label: String) {
     BACKUP("Backup (phone → remote)"),
+    RESTORE("Restore (remote → phone)"),
     TWO_WAY("Synchronization (two-way)"),
     LEGACY("Previous behavior")
 }
@@ -70,7 +71,9 @@ data class FolderPair(
     val enabled: Boolean = true,
     val lastSyncTime: Long = 0,
     val lastStatus: String = "",
-    @ColumnInfo(defaultValue = "0") val lastCheckedFiles: Int = 0
+    @ColumnInfo(defaultValue = "0") val lastCheckedFiles: Int = 0,
+    @ColumnInfo(defaultValue = "0") val requireDeviceIdle: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val ignoreDotFiles: Boolean = false
 ) {
     /** The configured local source folders, with the original field kept for database compatibility. */
     val localFolders: List<String>

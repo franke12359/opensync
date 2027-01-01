@@ -67,6 +67,7 @@ import com.opensync.foldersync.ui.components.DropdownField
 import com.opensync.foldersync.ui.accountTypeLabel
 import com.opensync.foldersync.ui.accountTypeLabelRes
 import com.opensync.foldersync.util.PathUtil
+import com.opensync.foldersync.vpn.WireGuardTunnelSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -138,11 +139,16 @@ class AccountEditViewModel : ViewModel() {
                     basePath = "/",
                     passwordEnc = CryptoManager.encrypt(_password.value)
                 )
-                val folders = ProviderFactory.forAccount(accountForBrowse, "").use { provider ->
-                    provider.connect()
-                    provider.listDir(normalizedPath).filter { it.isDirectory }.sortedBy { it.name.lowercase() }
-                }
-                AccountRootBrowseState.Loaded(normalizedPath, folders)
+                val vpn = if (accountForBrowse.useVpn) {
+                    WireGuardTunnelSession.start(Graph.appContext, accountForBrowse.wireGuardTunnelName)
+                } else null
+                try {
+                    val folders = ProviderFactory.forAccount(accountForBrowse, "").use { provider ->
+                        provider.connect()
+                        provider.listDir(normalizedPath).filter { it.isDirectory }.sortedBy { it.name.lowercase() }
+                    }
+                    AccountRootBrowseState.Loaded(normalizedPath, folders)
+                } finally { vpn?.close() }
             } catch (e: Exception) {
                 AccountRootBrowseState.Failure(normalizedPath, e.message ?: e.javaClass.simpleName)
             }
@@ -157,16 +163,26 @@ class AccountEditViewModel : ViewModel() {
     /** Provides the test connection result required by the account edit screen component. */
     fun testConnection() = viewModelScope.launch {
         _test.value = TestState.Testing
+        val accountName = _account.value.name
         val error = withContext(Dispatchers.IO) {
             try {
-                val acc = _account.value.copy(passwordEnc = CryptoManager.encrypt(_password.value))
-                ProviderFactory.forAccount(acc, "").use { provider ->
-                    provider.connect()
-                    if (acc.type == AccountType.SMB) provider.listDir("")
-                }
+                val acc = _account.value.copy(
+                    passwordEnc = CryptoManager.encrypt(_password.value)
+                )
+                val vpn = if (acc.useVpn) WireGuardTunnelSession.start(Graph.appContext, acc.wireGuardTunnelName) else null
+                try {
+                    ProviderFactory.forAccount(acc, "", onActivityLog = { message ->
+                        Graph.diagnosticLog.append("Account connection test '${acc.name}': $message")
+                    }).use { provider ->
+                        provider.connect()
+                        if (acc.type == AccountType.SMB) provider.listDir("")
+                    }
+                } finally { vpn?.close() }
                 null
             } catch (e: Exception) {
-                e.message ?: e.javaClass.simpleName
+                val message = e.message ?: e.javaClass.simpleName
+                Graph.diagnosticLog.append("Account connection test '$accountName' failed: $message")
+                message
             }
         }
         _test.value = if (error == null) TestState.Success else TestState.Failure(error)
@@ -174,7 +190,9 @@ class AccountEditViewModel : ViewModel() {
 
     /** Persists the value for later use. */
     fun save(onDone: () -> Unit) = viewModelScope.launch {
-        val acc = _account.value.copy(passwordEnc = CryptoManager.encrypt(_password.value))
+        val acc = _account.value.copy(
+            passwordEnc = CryptoManager.encrypt(_password.value)
+        )
         if (acc.id == 0L) {
             val id = db.accountDao().insert(acc)
             com.opensync.foldersync.ui.AccountPickResult.lastCreatedId.value = id
@@ -443,6 +461,19 @@ fun AccountEditScreen(
             }
 
             if (isRemote) {
+                SwitchRow(stringResource(R.string.use_vpn), account.useVpn) { enabled ->
+                    vm.update { it.copy(useVpn = enabled) }
+                }
+                if (account.useVpn) {
+                    OutlinedTextField(
+                        value = account.wireGuardTunnelName,
+                        onValueChange = { value -> vm.update { it.copy(wireGuardTunnelName = value) } },
+                        label = { Text(stringResource(R.string.wireguard_tunnel_name)) },
+                        supportingText = { Text(stringResource(R.string.wireguard_tunnel_name_help)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 Button(
                     onClick = { vm.testConnection() },
                     enabled = testState != TestState.Testing,

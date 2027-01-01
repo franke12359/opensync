@@ -3,6 +3,7 @@ package com.opensync.foldersync.update
 import android.content.Context
 import com.opensync.foldersync.backup.BackupEmailPolicy
 import com.opensync.foldersync.crypto.CryptoManager
+import com.opensync.foldersync.data.SyncLogRetention
 
 /** Small SharedPreferences wrapper for app-level settings. */
 class AppPrefs(context: Context) {
@@ -27,6 +28,10 @@ class AppPrefs(context: Context) {
     var conciseDiagnosticLogging: Boolean
         get() = prefs.getBoolean(KEY_CONCISE_DIAGNOSTIC_LOGGING, false)
         set(value) { prefs.edit().putBoolean(KEY_CONCISE_DIAGNOSTIC_LOGGING, value).apply() }
+
+    var syncLogRetention: SyncLogRetention
+        get() = SyncLogRetention.fromStoredValue(prefs.getString(KEY_SYNC_LOG_RETENTION, SyncLogRetention.NEVER.days.toString()))
+        set(value) { prefs.edit().putString(KEY_SYNC_LOG_RETENTION, value.days.toString()).apply() }
 
     var backupEmailRecipient: String
         get() = prefs.getString(KEY_BACKUP_EMAIL_RECIPIENT, "") ?: ""
@@ -139,6 +144,7 @@ class AppPrefs(context: Context) {
         const val KEY_BACKUP_EMAIL_ENABLED = "backup_email_enabled"
         const val KEY_BACKUP_EMAIL_DAILY_LIMIT_ENABLED = "backup_email_daily_limit_enabled"
         const val KEY_CONCISE_DIAGNOSTIC_LOGGING = "concise_diagnostic_logging"
+        const val KEY_SYNC_LOG_RETENTION = "sync_log_retention"
         const val KEY_BACKUP_EMAIL_RECIPIENT = "backup_email_recipient"
         const val KEY_BACKUP_SMTP_HOST = "backup_smtp_host"
         const val KEY_BACKUP_SMTP_PORT = "backup_smtp_port"

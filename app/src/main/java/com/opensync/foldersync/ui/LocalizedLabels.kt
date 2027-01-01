@@ -44,6 +44,7 @@ internal fun syncDirectionLabel(direction: SyncDirection): String = stringResour
 internal fun syncModeLabel(mode: SyncMode): String = stringResource(
     when (mode) {
         SyncMode.BACKUP -> R.string.backup_mode
+        SyncMode.RESTORE -> R.string.restore_mode
         SyncMode.TWO_WAY -> R.string.sync_two_way
         SyncMode.LEGACY -> R.string.previous_behavior
     }

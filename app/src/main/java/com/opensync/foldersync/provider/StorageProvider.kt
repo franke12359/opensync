@@ -64,3 +64,8 @@ interface StorageProvider : Closeable {
     /** Closes the current view and releases associated resources. */
     override fun close()
 }
+
+/** Network inactivity limit used by protocols with explicit socket transfer timeouts. */
+internal object ProviderTimeouts {
+    const val TRANSFER_TIMEOUT_MILLIS = 120_000L
+}

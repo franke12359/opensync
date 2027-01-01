@@ -1,12 +1,12 @@
 package com.opensync.foldersync.ui.pairs
 
 import android.app.TimePickerDialog
-import android.content.Context
 import android.os.Environment
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -55,6 +56,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -71,7 +74,6 @@ import com.opensync.foldersync.data.SyncDirection
 import com.opensync.foldersync.files.ExplorerLocation
 import com.opensync.foldersync.files.ExplorerRepository
 import com.opensync.foldersync.provider.RemoteFile
-import com.opensync.foldersync.ui.AccountPickResult
 import com.opensync.foldersync.ui.accountTypeLabel
 import com.opensync.foldersync.ui.conflictRuleLabel
 import com.opensync.foldersync.ui.scheduleModeLabel
@@ -135,7 +137,6 @@ class FolderPairEditViewModel : ViewModel() {
 fun FolderPairEditScreen(
     pairId: Long,
     onBack: () -> Unit,
-    onAddAccount: () -> Unit = {},
     vm: FolderPairEditViewModel = viewModel()
 ) {
     LaunchedEffect(pairId) { vm.load(pairId) }
@@ -143,6 +144,12 @@ fun FolderPairEditScreen(
     val pair by vm.pair.collectAsState()
     val accounts by vm.accounts.collectAsState()
     val selectedAccount = accounts.firstOrNull { it.id == pair.remoteAccountId }
+    val displayedExcludeFilter = if (pair.ignoreDotFiles) {
+        updateDotPrefixBlacklistPatterns(pair.excludeFilter, enabled = true)
+    } else {
+        pair.excludeFilter
+    }
+    val ignoreDotFilesEnabled = pair.ignoreDotFiles || hasDotPrefixBlacklistPatterns(pair.excludeFilter)
 
     var showLocalPicker by remember { mutableStateOf(false) }
     var localFolderPickerTarget by remember { mutableStateOf(0) }
@@ -150,18 +157,6 @@ fun FolderPairEditScreen(
     var pendingLocalFolder by rememberSaveable { mutableStateOf("") }
     var showRemotePicker by remember { mutableStateOf(false) }
     var showAccountPicker by remember { mutableStateOf(false) }
-    // rememberSaveable: the flag must survive while we're away on the account editor.
-    var awaitingNewAccount by rememberSaveable { mutableStateOf(false) }
-
-    // Auto-select an account created via "Add account" when we come back to this screen.
-    val newAccountId by AccountPickResult.lastCreatedId.collectAsState()
-    LaunchedEffect(newAccountId) {
-        if (awaitingNewAccount && newAccountId != null) {
-            vm.update { it.copy(remoteAccountId = newAccountId) }
-            AccountPickResult.lastCreatedId.value = null
-            awaitingNewAccount = false
-        }
-    }
 
     fun updateLocalFolders(paths: List<String>) {
         vm.update {
@@ -207,243 +202,299 @@ fun FolderPairEditScreen(
                 .verticalScroll(scrollState),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            OutlinedTextField(
-                value = pair.name,
-                onValueChange = { v -> vm.update { it.copy(name = v) } },
-                label = { Text(stringResource(R.string.name)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            SettingsGroup(stringResource(R.string.pair_group_general)) {
+                OutlinedTextField(
+                    value = pair.name,
+                    onValueChange = { v -> vm.update { it.copy(name = v) } },
+                    label = { Text(stringResource(R.string.name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
-            pair.localFolders.forEachIndexed { index, folder ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = folder,
-                        onValueChange = { value ->
-                            updateLocalFolders(pair.localFolders.mapIndexed { itemIndex, item ->
-                                if (itemIndex == index) value else item
-                            })
-                        },
-                        label = { Text(stringResource(R.string.local_folder)) },
-                        singleLine = true,
-                        trailingIcon = {
-                            IconButton(onClick = {
-                                localFolderPickerTarget = index
-                                showLocalPicker = true
-                            }) {
+            SettingsGroup(
+                stringResource(
+                    if (pair.syncMode == SyncMode.RESTORE) R.string.pair_destination_section
+                    else R.string.pair_source_section
+                )
+            ) {
+                pair.localFolders.forEachIndexed { index, folder ->
+                    var folderValue by remember(index) {
+                        mutableStateOf(TextFieldValue(folder, TextRange(folder.length)))
+                    }
+                    LaunchedEffect(folder) {
+                        if (folderValue.text != folder) {
+                            folderValue = TextFieldValue(folder, TextRange(folder.length))
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = folderValue,
+                            onValueChange = { value ->
+                                folderValue = value
+                                updateLocalFolders(pair.localFolders.mapIndexed { itemIndex, item ->
+                                    if (itemIndex == index) value.text else item
+                                })
+                            },
+                            label = { Text(stringResource(R.string.local_folder)) },
+                            singleLine = true,
+                            trailingIcon = {
+                                IconButton(onClick = {
+                                    localFolderPickerTarget = index
+                                    showLocalPicker = true
+                                }) {
+                                    Icon(Icons.Filled.Folder, contentDescription = stringResource(R.string.browse))
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = {
+                            updateLocalFolders(pair.localFolders.filterIndexed { itemIndex, _ -> itemIndex != index })
+                        }) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = stringResource(
+                                    if (pair.syncMode == SyncMode.RESTORE) R.string.remove_destination_folder
+                                    else R.string.remove_source_folder
+                                )
+                            )
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        pendingLocalFolder = ""
+                        showAddLocalFolderDialog = true
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Text(stringResource(if (pair.syncMode == SyncMode.RESTORE) R.string.add_destination_folder else R.string.add_source_folder))
+                }
+            }
+
+            SettingsGroup(
+                stringResource(
+                    if (pair.syncMode == SyncMode.RESTORE) R.string.pair_source_section
+                    else R.string.pair_destination_section
+                )
+            ) {
+                val remoteOptions: List<Account?> = listOf<Account?>(null) + accounts
+                val selectedRemote = remoteOptions.firstOrNull { it?.id == pair.remoteAccountId }
+                DropdownField(
+                    label = stringResource(if (pair.syncMode == SyncMode.RESTORE) R.string.source_location else R.string.destination_location),
+                    options = remoteOptions,
+                    selected = selectedRemote,
+                    optionLabel = { acc -> acc?.let { "${it.name} (${accountTypeLabel(it.type)})" } ?: stringResource(R.string.local_device_folder) },
+                    onSelected = { acc -> vm.update { it.copy(remoteAccountId = acc?.id) } }
+                )
+                val remoteTrailing: (@Composable () -> Unit)? =
+                    if (pair.remoteAccountId == null) {
+                        {
+                            IconButton(onClick = { showRemotePicker = true }) {
                                 Icon(Icons.Filled.Folder, contentDescription = stringResource(R.string.browse))
                             }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = {
-                        updateLocalFolders(pair.localFolders.filterIndexed { itemIndex, _ -> itemIndex != index })
-                    }) {
-                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.remove_source_folder))
-                    }
+                        }
+                    } else if (selectedRemote != null) {
+                        {
+                            IconButton(onClick = { showAccountPicker = true }) {
+                                Icon(Icons.Filled.Folder, contentDescription = stringResource(R.string.browse))
+                            }
+                        }
+                    } else null
+                OutlinedTextField(
+                    value = pair.remoteFolder,
+                    onValueChange = { v -> vm.update { it.copy(remoteFolder = v) } },
+                    label = {
+                        Text(
+                            stringResource(
+                                when {
+                                    pair.remoteAccountId == null -> R.string.second_local_folder
+                                    pair.syncMode == SyncMode.RESTORE -> R.string.source_subfolder
+                                    else -> R.string.destination_subfolder
+                                }
+                            )
+                        )
+                    },
+                    singleLine = true,
+                    trailingIcon = remoteTrailing,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            SettingsGroup(stringResource(R.string.pair_group_sync_behavior)) {
+                val modeOptions = if (pair.syncMode == SyncMode.LEGACY) {
+                    listOf(SyncMode.LEGACY, SyncMode.BACKUP, SyncMode.RESTORE, SyncMode.TWO_WAY)
+                } else {
+                    listOf(SyncMode.BACKUP, SyncMode.RESTORE, SyncMode.TWO_WAY)
                 }
-            }
-            OutlinedButton(
-                onClick = {
-                    pendingLocalFolder = ""
-                    showAddLocalFolderDialog = true
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = null)
-                Text(stringResource(R.string.add_source_folder))
-            }
-
-            val remoteOptions: List<Account?> = listOf<Account?>(null) + accounts
-            val selectedRemote = remoteOptions.firstOrNull { it?.id == pair.remoteAccountId }
-            DropdownField(
-                label = stringResource(R.string.remote_target_label),
-                options = remoteOptions,
-                selected = selectedRemote,
-                optionLabel = { acc -> acc?.let { "${it.name} (${accountTypeLabel(it.type)})" } ?: stringResource(R.string.local_device_folder) },
-                onSelected = { acc -> vm.update { it.copy(remoteAccountId = acc?.id) } }
-            )
-            TextButton(onClick = {
-                AccountPickResult.lastCreatedId.value = null
-                awaitingNewAccount = true
-                onAddAccount()
-            }) {
-                Icon(Icons.Filled.Add, contentDescription = null)
-                Text(stringResource(R.string.add_cloud_remote_account))
-            }
-
-            val remoteTrailing: (@Composable () -> Unit)? =
-                if (pair.remoteAccountId == null) {
-                    {
-                        IconButton(onClick = { showRemotePicker = true }) {
-                            Icon(Icons.Filled.Folder, contentDescription = stringResource(R.string.browse))
+                DropdownField(
+                    label = stringResource(R.string.operating_mode),
+                    options = modeOptions,
+                    selected = pair.syncMode,
+                    optionLabel = { mode ->
+                        if (mode == SyncMode.LEGACY) stringResource(R.string.legacy_mode_label, syncDirectionLabel(pair.direction))
+                        else syncModeLabel(mode)
+                    },
+                    onSelected = { mode ->
+                        vm.update { current ->
+                            when (mode) {
+                                SyncMode.BACKUP -> current.copy(syncMode = mode, direction = SyncDirection.TO_REMOTE)
+                                SyncMode.RESTORE -> current.copy(syncMode = mode, direction = SyncDirection.FROM_REMOTE)
+                                SyncMode.TWO_WAY -> current.copy(syncMode = mode, direction = SyncDirection.TWO_WAY)
+                                SyncMode.LEGACY -> current.copy(syncMode = mode)
+                            }
                         }
                     }
-                } else if (selectedRemote != null) {
-                    {
-                        IconButton(onClick = { showAccountPicker = true }) {
-                            Icon(Icons.Filled.Folder, contentDescription = stringResource(R.string.browse))
-                        }
-                    }
-                } else null
-            OutlinedTextField(
-                value = pair.remoteFolder,
-                onValueChange = { v -> vm.update { it.copy(remoteFolder = v) } },
-                label = {
-                    Text(stringResource(if (pair.remoteAccountId == null) R.string.second_local_folder else R.string.remote_subfolder))
-                },
-                singleLine = true,
-                trailingIcon = remoteTrailing,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            val modeOptions = if (pair.syncMode == SyncMode.LEGACY) {
-                listOf(SyncMode.LEGACY, SyncMode.BACKUP, SyncMode.TWO_WAY)
-            } else {
-                listOf(SyncMode.BACKUP, SyncMode.TWO_WAY)
-            }
-            DropdownField(
-                label = stringResource(R.string.operating_mode),
-                options = modeOptions,
-                selected = pair.syncMode,
-                optionLabel = { mode ->
-                    if (mode == SyncMode.LEGACY) stringResource(R.string.legacy_mode_label, syncDirectionLabel(pair.direction))
-                    else syncModeLabel(mode)
-                },
-                onSelected = { mode ->
-                    vm.update { current ->
-                        when (mode) {
-                            SyncMode.BACKUP -> current.copy(syncMode = mode, direction = SyncDirection.TO_REMOTE)
-                            SyncMode.TWO_WAY -> current.copy(syncMode = mode, direction = SyncDirection.TWO_WAY)
-                            SyncMode.LEGACY -> current.copy(syncMode = mode)
-                        }
-                    }
-                }
-            )
-            Text(
-                when (pair.syncMode) {
-                    SyncMode.BACKUP -> stringResource(R.string.backup_mode_description)
-                    SyncMode.TWO_WAY -> stringResource(R.string.two_way_mode_description)
-                    SyncMode.LEGACY -> stringResource(R.string.legacy_mode_description)
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            DropdownField(
-                label = stringResource(R.string.conflict_resolution),
-                options = ConflictRule.entries,
-                selected = pair.conflictRule,
-                optionLabel = { conflictRuleLabel(it) },
-                onSelected = { c -> vm.update { it.copy(conflictRule = c) } }
-            )
-            if (pair.syncMode == SyncMode.BACKUP ||
-                pair.syncMode == SyncMode.LEGACY && pair.direction == SyncDirection.TO_REMOTE
-            ) {
-                SwitchRow(stringResource(R.string.version_existing_files), pair.versionExistingFiles) { enabled ->
-                    vm.update { it.copy(versionExistingFiles = enabled) }
-                }
+                )
                 Text(
-                    stringResource(R.string.version_existing_files_description),
+                    when (pair.syncMode) {
+                        SyncMode.BACKUP -> stringResource(R.string.backup_mode_description)
+                        SyncMode.RESTORE -> stringResource(R.string.restore_mode_description)
+                        SyncMode.TWO_WAY -> stringResource(R.string.two_way_mode_description)
+                        SyncMode.LEGACY -> stringResource(R.string.legacy_mode_description)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                DropdownField(
+                    label = stringResource(R.string.conflict_resolution),
+                    options = ConflictRule.entries,
+                    selected = pair.conflictRule,
+                    optionLabel = { conflictRuleLabel(it) },
+                    onSelected = { c -> vm.update { it.copy(conflictRule = c) } }
+                )
+                if (pair.syncMode == SyncMode.BACKUP || pair.syncMode == SyncMode.RESTORE ||
+                    pair.syncMode == SyncMode.LEGACY && pair.direction != SyncDirection.TWO_WAY
+                ) {
+                    SwitchRow(stringResource(R.string.version_existing_files), pair.versionExistingFiles) { enabled ->
+                        vm.update { it.copy(versionExistingFiles = enabled) }
+                    }
+                    Text(
+                        stringResource(R.string.version_existing_files_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                SwitchRow(stringResource(R.string.include_subfolders), pair.includeSubfolders) { b ->
+                    vm.update { it.copy(includeSubfolders = b) }
+                }
+                if (pair.syncMode != SyncMode.BACKUP && pair.syncMode != SyncMode.RESTORE) {
+                    SwitchRow(
+                        stringResource(if (pair.syncMode == SyncMode.TWO_WAY) R.string.propagate_deletions_both else R.string.propagate_deletions_orphans),
+                        pair.deleteOrphans
+                    ) { b -> vm.update { it.copy(deleteOrphans = b) } }
+                }
+                if (pair.remoteAccountId != null) {
+                    SwitchRow(stringResource(R.string.lan_wifi), pair.requireWifi) { b ->
+                        vm.update { it.copy(requireWifi = b) }
+                    }
+                }
+                SwitchRow(stringResource(R.string.only_charging), pair.requireCharging) { b ->
+                    vm.update { it.copy(requireCharging = b) }
+                }
+                SwitchRow(stringResource(R.string.only_device_idle), pair.requireDeviceIdle) { b ->
+                    vm.update { it.copy(requireDeviceIdle = b) }
+                }
+                SwitchRow(stringResource(R.string.enabled), pair.enabled) { b ->
+                    vm.update { it.copy(enabled = b) }
+                }
+            }
+
+            SettingsGroup(stringResource(R.string.pair_group_filters)) {
+                SwitchRow(stringResource(R.string.ignore_dot_files), ignoreDotFilesEnabled) { enabled ->
+                    vm.update {
+                        it.copy(
+                            excludeFilter = updateDotPrefixBlacklistPatterns(it.excludeFilter, enabled),
+                            ignoreDotFiles = false
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = pair.includeFilter,
+                    onValueChange = { v -> vm.update { it.copy(includeFilter = v) } },
+                    label = { Text(stringResource(R.string.include_patterns)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = displayedExcludeFilter,
+                    onValueChange = { v -> vm.update { it.copy(excludeFilter = v, ignoreDotFiles = false) } },
+                    label = { Text(stringResource(R.string.exclude_patterns)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    stringResource(R.string.filter_directory_pattern_help),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            SwitchRow(stringResource(R.string.include_subfolders), pair.includeSubfolders) { b ->
-                vm.update { it.copy(includeSubfolders = b) }
-            }
-            if (pair.syncMode != SyncMode.BACKUP) {
-                SwitchRow(
-                    stringResource(if (pair.syncMode == SyncMode.TWO_WAY) R.string.propagate_deletions_both else R.string.propagate_deletions_orphans),
-                    pair.deleteOrphans
-                ) { b -> vm.update { it.copy(deleteOrphans = b) } }
-            }
-            if (pair.remoteAccountId != null) {
-                SwitchRow(stringResource(R.string.lan_wifi), pair.requireWifi) { b ->
-                    vm.update { it.copy(requireWifi = b) }
-                }
-            }
-            SwitchRow(stringResource(R.string.only_charging), pair.requireCharging) { b ->
-                vm.update { it.copy(requireCharging = b) }
-            }
-            SwitchRow(stringResource(R.string.enabled), pair.enabled) { b ->
-                vm.update { it.copy(enabled = b) }
-            }
+            SettingsGroup(stringResource(R.string.pair_group_schedule)) {
+                DropdownField(
+                    label = stringResource(R.string.schedule),
+                    options = ScheduleMode.entries,
+                    selected = pair.scheduleMode,
+                    optionLabel = { scheduleModeLabel(it) },
+                    onSelected = { m -> vm.update { it.copy(scheduleMode = m) } }
+                )
 
-            OutlinedTextField(
-                value = pair.includeFilter,
-                onValueChange = { v -> vm.update { it.copy(includeFilter = v) } },
-                label = { Text(stringResource(R.string.include_patterns)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = pair.excludeFilter,
-                onValueChange = { v -> vm.update { it.copy(excludeFilter = v) } },
-                label = { Text(stringResource(R.string.exclude_patterns)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            DropdownField(
-                label = stringResource(R.string.schedule),
-                options = ScheduleMode.entries,
-                selected = pair.scheduleMode,
-                optionLabel = { scheduleModeLabel(it) },
-                onSelected = { m -> vm.update { it.copy(scheduleMode = m) } }
-            )
-
-            when (pair.scheduleMode) {
-                ScheduleMode.MANUAL -> {
-                    Text(
-                        stringResource(R.string.runs_only_sync_tap),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                ScheduleMode.INTERVAL -> {
-                    OutlinedTextField(
-                        value = if (pair.scheduleMinutes == 0) "" else pair.scheduleMinutes.toString(),
-                        onValueChange = { v ->
-                            vm.update { it.copy(scheduleMinutes = v.filter(Char::isDigit).toIntOrNull() ?: 0) }
-                        },
-                        label = { Text(stringResource(R.string.every_n_minutes)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                ScheduleMode.DAILY -> {
-                    OutlinedButton(
-                        onClick = {
-                            TimePickerDialog(
-                                context,
-                                { _, h, m -> vm.update { it.copy(dailyHour = h, dailyMinute = m) } },
-                                pair.dailyHour, pair.dailyMinute, true
-                            ).show()
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.time_display, "%02d:%02d".format(pair.dailyHour, pair.dailyMinute)))
+                when (pair.scheduleMode) {
+                    ScheduleMode.MANUAL -> {
+                        Text(
+                            stringResource(R.string.runs_only_sync_tap),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                    Text(
-                        stringResource(R.string.on_these_days),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    DayOfWeekRow(pair.daysOfWeek) { mask -> vm.update { it.copy(daysOfWeek = mask) } }
+                    ScheduleMode.INTERVAL -> {
+                        OutlinedTextField(
+                            value = if (pair.scheduleMinutes == 0) "" else pair.scheduleMinutes.toString(),
+                            onValueChange = { v ->
+                                vm.update { it.copy(scheduleMinutes = v.filter(Char::isDigit).toIntOrNull() ?: 0) }
+                            },
+                            label = { Text(stringResource(R.string.every_n_minutes)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    ScheduleMode.DAILY -> {
+                        OutlinedButton(
+                            onClick = {
+                                TimePickerDialog(
+                                    context,
+                                    { _, h, m -> vm.update { it.copy(dailyHour = h, dailyMinute = m) } },
+                                    pair.dailyHour, pair.dailyMinute, true
+                                ).show()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(stringResource(R.string.time_display, "%02d:%02d".format(pair.dailyHour, pair.dailyMinute)))
+                        }
+                        Text(
+                            stringResource(R.string.on_these_days),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        DayOfWeekRow(pair.daysOfWeek) { mask -> vm.update { it.copy(daysOfWeek = mask) } }
+                    }
                 }
             }
 
             if (pair.id != 0L) {
-                OutlinedButton(
-                    onClick = { vm.delete(onBack) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    )
-                ) { Text(stringResource(R.string.delete_folder_pair)) }
+                SettingsGroup(stringResource(R.string.pair_group_management)) {
+                    OutlinedButton(
+                        onClick = { vm.delete(onBack) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        )
+                    ) { Text(stringResource(R.string.delete_folder_pair)) }
+                }
             }
         }
     }
@@ -469,7 +520,7 @@ fun FolderPairEditScreen(
         fun suggestedPath(vararg candidates: String): String =
             candidates.firstOrNull { File(storageRoot, it).isDirectory } ?: candidates.first()
         val suggestions = listOf(
-            R.string.source_folder_camera to "${Environment.DIRECTORY_DCIM}/Camera",
+            R.string.source_folder_camera to Environment.DIRECTORY_DCIM,
             R.string.source_folder_threema to suggestedPath("Android/media/ch.threema.app/Threema", "Threema"),
             R.string.source_folder_instagram to suggestedPath("Pictures/Instagram", "Instagram"),
             R.string.source_folder_pictures to Environment.DIRECTORY_PICTURES,
@@ -485,7 +536,14 @@ fun FolderPairEditScreen(
         )
         AlertDialog(
             onDismissRequest = { showAddLocalFolderDialog = false },
-            title = { Text(stringResource(R.string.add_source_folder)) },
+            title = {
+                Text(
+                    stringResource(
+                        if (pair.syncMode == SyncMode.RESTORE) R.string.add_destination_folder
+                        else R.string.add_source_folder
+                    )
+                )
+            },
             text = {
                 Column(
                     Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
@@ -574,6 +632,24 @@ private fun DayOfWeekRow(mask: Int, onChange: (Int) -> Unit) {
                 label = { Text(lbl) },
                 modifier = Modifier.weight(1f)
             )
+        }
+    }
+}
+
+/** Displays related folder-pair settings inside one outlined section. */
+@Composable
+private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            content()
         }
     }
 }

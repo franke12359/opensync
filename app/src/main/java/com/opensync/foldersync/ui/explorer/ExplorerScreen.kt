@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
@@ -146,6 +145,9 @@ fun ExplorerScreen(
             vm.dismissError()
         }
     }
+    LaunchedEffect(showDeleteConfirm, state.selection) {
+        if (showDeleteConfirm) vm.loadDeleteDirectoryFileCounts()
+    }
 
     BackHandler(enabled = state.inSelectionMode || state.canGoUp) {
         if (state.inSelectionMode) vm.clearSelection() else vm.up()
@@ -162,8 +164,8 @@ fun ExplorerScreen(
                     onCopy = vm::copySelected,
                     onCut = vm::cutSelected,
                     onDelete = { showDeleteConfirm = true },
-                    onRename = { renameTarget = vm.singleSelected(state) },
-                    onDetails = { detailsTarget = vm.singleSelected(state) },
+                    onRename = { renameTarget = state.singleSelected() },
+                    onDetails = { detailsTarget = state.singleSelected() },
                     onMoveToVault = { showVaultConfirm = true },
                     onSelectAll = vm::selectAll,
                     canRename = state.selection.size == 1
@@ -243,6 +245,8 @@ fun ExplorerScreen(
                     items(state.entries, key = { it.relPath }) { item ->
                         ExplorerRow(
                             item = item,
+                            directoryFileCount = state.directoryFileCounts[item.relPath],
+                            directoryCountLoading = state.directoryCountsLoading,
                             selected = item.relPath in state.selection,
                             isLocal = state.location == ExplorerLocation.LocalRoot,
                             selectionMode = state.inSelectionMode,
@@ -301,13 +305,33 @@ fun ExplorerScreen(
                 ) {
                     Text(stringResource(R.string.delete_items_list_label))
                     selectedEntries.forEach { item ->
-                        Text(item.name + if (item.isDirectory) "/" else "")
+                        if (item.isDirectory) {
+                            val count = state.deleteDirectoryFileCounts[item.relPath]
+                            Text(
+                                when {
+                                    state.deleteCountsLoading -> stringResource(R.string.delete_directory_files_loading, item.name)
+                                    count != null -> stringResource(R.string.delete_directory_files_count, item.name, count)
+                                    else -> item.name + "/"
+                                }
+                            )
+                        } else {
+                            Text(item.name)
+                        }
+                    }
+                    state.deleteCountsError?.let { error ->
+                        Text(error, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
+                        TextButton(onClick = vm::loadDeleteDirectoryFileCounts) {
+                            Text(stringResource(R.string.retry))
+                        }
                     }
                     Text(stringResource(R.string.cannot_undo), modifier = Modifier.padding(top = 8.dp))
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showDeleteConfirm = false; vm.deleteSelected() }) { Text(stringResource(R.string.delete)) }
+                TextButton(
+                    onClick = { showDeleteConfirm = false; vm.deleteSelected() },
+                    enabled = !state.deleteCountsLoading && state.deleteCountsError == null
+                ) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text(stringResource(R.string.cancel)) } }
         )
@@ -326,8 +350,8 @@ fun ExplorerScreen(
 }
 
 /** Returns the selected media item when exactly one item is selected. */
-private fun ExplorerViewModel.singleSelected(state: ExplorerUiState): RemoteFile? =
-    state.entries.firstOrNull { it.relPath in state.selection }
+private fun ExplorerUiState.singleSelected(): RemoteFile? =
+    entries.firstOrNull { it.relPath in selection }
 
 /** Renders the explorer top bar UI from its current state and forwards user actions to the relevant callbacks. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -528,6 +552,8 @@ private fun ActionBar(text: String, confirmLabel: String, onConfirm: () -> Unit,
 @Composable
 private fun ExplorerRow(
     item: RemoteFile,
+    directoryFileCount: Long?,
+    directoryCountLoading: Boolean,
     selected: Boolean,
     isLocal: Boolean,
     selectionMode: Boolean,
@@ -561,7 +587,29 @@ private fun ExplorerRow(
                 )
             }
             Column(Modifier.weight(1f)) {
-                Text(item.name, style = MaterialTheme.typography.bodyLarge)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        item.name,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (item.isDirectory) {
+                        Text(
+                            text = when {
+                                directoryFileCount != null -> stringResource(R.string.directory_files_count, directoryFileCount)
+                                directoryCountLoading -> stringResource(R.string.directory_files_count_loading)
+                                else -> stringResource(R.string.directory_files_count_unavailable)
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 if (!item.isDirectory) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

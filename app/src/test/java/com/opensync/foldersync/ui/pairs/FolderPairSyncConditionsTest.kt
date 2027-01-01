@@ -34,7 +34,8 @@ class FolderPairSyncConditionsTest {
             remoteAccountId = 7,
             scheduleMode = ScheduleMode.INTERVAL,
             scheduleMinutes = 30,
-            requireCharging = true
+            requireCharging = true,
+            requireDeviceIdle = true
         )
 
         val conditions = FolderPairSyncConditions.evaluate(pair, mapOf(7L to Account(id = 7, name = "NAS", type = AccountType.SMB)), true, externalRoot)
@@ -43,10 +44,27 @@ class FolderPairSyncConditionsTest {
             listOf(
                 FolderPairSyncConditions.Condition.SCHEDULED_RUN,
                 FolderPairSyncConditions.Condition.LAN_WIFI_REQUIRED,
-                FolderPairSyncConditions.Condition.CHARGING_REQUIRED
+                FolderPairSyncConditions.Condition.CHARGING_REQUIRED,
+                FolderPairSyncConditions.Condition.DEVICE_IDLE_REQUIRED
             ),
             conditions
         )
+    }
+
+    @Test
+    fun idleRequirementAlsoReportsChargingPrerequisite() {
+        val pair = FolderPair(
+            name = "Idle only",
+            localFolder = "/private/source",
+            scheduleMode = ScheduleMode.INTERVAL,
+            scheduleMinutes = 30,
+            requireDeviceIdle = true
+        )
+
+        val conditions = FolderPairSyncConditions.evaluate(pair, emptyMap(), true, externalRoot)
+
+        assertTrue(conditions.contains(FolderPairSyncConditions.Condition.CHARGING_REQUIRED))
+        assertTrue(conditions.contains(FolderPairSyncConditions.Condition.DEVICE_IDLE_REQUIRED))
     }
 
     @Test

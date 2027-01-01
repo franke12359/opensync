@@ -46,6 +46,13 @@ Diese Regeln gelten für Änderungen in diesem Repository und ergänzen die vorh
 
 ## Arbeitsbereich und Dokumentation
 
+- Lies zu Beginn einer Aufgabe die passenden Markdown-Dateien im Projektstamm neu ein. `SYNC.md`
+  ist die maßgebliche Beschreibung für Betriebsmodi, Ordnerpaar-Einstellungen, Filter und
+  Dateinamensanpassungen; `README.md`, `README.en.md` und `README.da.md` enthalten die dazu
+  passenden Benutzerübersichten. Halte diese Dokumente bei Änderungen synchron. Gradle bündelt
+  die Projektstamm-Dateien direkt als APK-Assets; lege dafür keine abweichenden Kopien unter
+  `app/src/main/assets` an.
+- Nenne in Änderungsergebnissen bei jeder geänderten Datei hinter der Anzahl hinzugefügter und entfernter Zeilen auch die betroffenen Zeilennummern oder Zeilenbereiche.
 - Prüfe Änderungen im Arbeitsbaum und erhalte nicht zugehörige Nutzeränderungen. Besonders
   `local.properties`, Keystore-Dateien, Signierkonfiguration und lokale SDK/JDK-Pfade nicht ohne
   ausdrücklichen Auftrag verändern.

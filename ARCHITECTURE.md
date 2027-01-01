@@ -51,6 +51,22 @@ Cross-Provider-Operationen. `gallery/GalleryRepository.kt` verbindet die Android
 lokalen Ordnern und Provider-Dateien. Provider-Eigenheiten und sicherheitsrelevante
 Transportoptionen sind in [security.md](security.md) zusammengefasst.
 
+### VPN-Konfiguration für Remote-Konten
+
+Die Eingaben für den bisherigen IPSec-Platzhalter sind aus `AccountEditScreen` entfernt. Bereits
+gespeicherte IPSec-Werte bleiben für Datenbank- und Backup-Kompatibilität erhalten; `ProviderFactory`
+und `VpnStorageProvider` behandeln bestehende Konten mit aktivem Alt-Schalter weiterhin nach dem
+bisherigen Ablauf. `IpsecVpnManager` baut keinen Tunnel auf, daher schlagen solche Verbindungen vor
+dem Remote-Login fehl.
+
+Die Berechtigungsverwaltung prüft separat, ob das offizielle Paket `com.wireguard.android` installiert
+ist und dessen `CONTROL_TUNNELS`-Berechtigung definiert ist. Sie kann die Android-Steuerfreigabe
+anfordern und den erteilten Zustand anzeigen. Zusätzlich muss in der WireGuard-App die Option
+„Allow remote control apps“ aktiviert sein; diese App-Einstellung ist von außen nicht abfragbar.
+WireGuard erlaubt über geschützte Broadcasts das Setzen eines bekannten Tunnelnamens auf UP oder DOWN,
+stellt OpenSync aber keine Tunnelauflistung oder Erfolgsbestätigung bereit. Auswahl und Steuerung im
+Synchronisierungsablauf sind deshalb noch nicht implementiert.
+
 ## Synchronisierungsablauf
 
 1. `SyncManager` lädt ein `FolderPair`, erzeugt lokale und entfernte Provider und liest bei
@@ -68,19 +84,21 @@ nach einem Abbruch wiederaufgenommen wird. Ist der SMTP-Bericht aktiviert und ko
 `SyncManager` den Bericht nach Abschluss zu versenden; die Einstellung begrenzt Versuche auf einen
 pro lokalem Kalendertag.
 
-Die portable Zielnamensumwandlung für ausgehende Einweg-Synchronisierungen, das Zuordnen bereits
-normalisierter Namen im Zwei-Wege-Modus und die Koordination paralleler Sync-Aufträge sind in
-[SYNC.md](SYNC.md) im Ablauf dokumentiert. Die Beschreibung wird auch in den Einstellungen unter
-„Synchronisierungsablauf“ angezeigt.
+Die Betriebsmodi und ihre Einstellungen, die portable Zielnamensumwandlung für ausgehende
+Einweg-Synchronisierungen, das Zuordnen bereits normalisierter Namen im Zwei-Wege-Modus und die
+Koordination paralleler Sync-Aufträge sind in [SYNC.md](SYNC.md) dokumentiert. Die technische
+Beschreibung des Namensverhaltens wird auch in den Einstellungen unter „Synchronisierungsablauf“
+angezeigt.
 
 ### Namensbehandlung, Zielkonflikte und Grenzen
 
 Die portable Namensbehandlung ist eine Umwandlung des **Zielpfads**, keine Umbenennung der
 Quelldatei. Sie wird bei lokalen `LocalProvider`- und `MultiLocalProvider`-Quellen in ausgehenden
 Einweg-Läufen angewendet: im Backup-Modus (`BACKUP`) und bei `LEGACY` mit Richtung `TO_REMOTE`.
-Beim Empfang vom Remote-Speicher wird sie nicht angewendet. Zwei-Wege-Läufe wenden diese
-Einweg-Abbildung ebenfalls nicht auf Transfers an, versuchen aber eine eindeutige Zuordnung eines
-bereits normalisierten Remote-Namens zum lokalen Originalpfad. Verzeichnisnamen bleiben
+Beim Empfang vom Remote-Speicher wird sie nicht angewendet, also auch nicht im
+Zurück-Sicherungsmodus (`RESTORE`) oder bei `LEGACY` mit Richtung `FROM_REMOTE`. Zwei-Wege-Läufe
+wenden diese Einweg-Abbildung ebenfalls nicht auf Transfers an, versuchen aber eine eindeutige
+Zuordnung eines bereits normalisierten Remote-Namens zum lokalen Originalpfad. Verzeichnisnamen bleiben
 unverändert; umgewandelt wird nur der Dateiname am Ende des relativen Pfads. Filter werden vor der
 Umwandlung auf den ursprünglichen Dateinamen angewendet. Details zum Match und zum Zwei-Wege-Zustand
 stehen in [SYNC.md](SYNC.md#bidirektionaler-abgleich).

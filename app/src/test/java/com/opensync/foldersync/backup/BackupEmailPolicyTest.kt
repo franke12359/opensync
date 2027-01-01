@@ -66,33 +66,23 @@ class BackupEmailPolicyTest {
     }
 
     @Test
-    fun noSyncDiagnosticEmailIsOnlySentForVerboseScheduledEventsWithoutSync() {
+    fun noSyncDiagnosticEmailIsSentForEveryScheduledEventWithoutSync() {
         assertTrue(
             BackupEmailPolicy.shouldSendNoSyncDiagnosticEmail(
                 isScheduled = true,
-                synchronizationStarted = false,
-                conciseLogging = false
+                synchronizationStarted = false
             )
         )
         assertFalse(
             BackupEmailPolicy.shouldSendNoSyncDiagnosticEmail(
                 isScheduled = false,
-                synchronizationStarted = false,
-                conciseLogging = false
+                synchronizationStarted = false
             )
         )
         assertFalse(
             BackupEmailPolicy.shouldSendNoSyncDiagnosticEmail(
                 isScheduled = true,
-                synchronizationStarted = true,
-                conciseLogging = false
-            )
-        )
-        assertFalse(
-            BackupEmailPolicy.shouldSendNoSyncDiagnosticEmail(
-                isScheduled = true,
-                synchronizationStarted = false,
-                conciseLogging = true
+                synchronizationStarted = true
             )
         )
     }

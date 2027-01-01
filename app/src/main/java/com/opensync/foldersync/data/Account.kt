@@ -23,6 +23,12 @@ enum class AccountType(val label: String) {
     GOOGLE_DRIVE("Google Drive")
 }
 
+/** Legacy IPSec authentication modes retained for existing account data and backups. */
+enum class VpnType(val label: String) {
+    IPSEC_XAUTH_PSK("IPSec Xauth PSK"),
+    IPSEC_IKEV2_PSK("IPSec IKEv2 PSK")
+}
+
 /**
  * A remote (or local) storage target that folder pairs sync against.
  * For [AccountType.LOCAL] only [basePath] is used. Passwords are stored encrypted
@@ -42,7 +48,18 @@ data class Account(
     val passiveMode: Boolean = true,
     val allowSelfSigned: Boolean = false,
     val domain: String = "",
-    @ColumnInfo(defaultValue = "''") val sshHostKeyFingerprint: String = ""
+    @ColumnInfo(defaultValue = "''") val sshHostKeyFingerprint: String = "",
+    /** Reserved account toggle; no VPN tunnel is started currently. */
+    @ColumnInfo(defaultValue = "0") val useVpn: Boolean = false,
+    /** Exact tunnel name configured in the official WireGuard Android app. */
+    @ColumnInfo(defaultValue = "''") val wireGuardTunnelName: String = "",
+    /** Legacy VPN connection details retained for database and backup compatibility. */
+    @ColumnInfo(defaultValue = "'IPSEC_XAUTH_PSK'") val vpnType: VpnType = VpnType.IPSEC_XAUTH_PSK,
+    @ColumnInfo(defaultValue = "''") val vpnServer: String = "",
+    @ColumnInfo(defaultValue = "''") val vpnIpsecIdentifier: String = "",
+    @ColumnInfo(defaultValue = "''") val vpnPskEnc: String = "",
+    @ColumnInfo(defaultValue = "''") val vpnUsername: String = "",
+    @ColumnInfo(defaultValue = "''") val vpnPasswordEnc: String = "",
 ) {
     /** Returns the default HTTP or HTTPS port selected by this endpoint's scheme. */
     fun defaultPort(): Int = when (type) {

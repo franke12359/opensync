@@ -5,8 +5,9 @@ import com.opensync.foldersync.data.AccountType
 import com.opensync.foldersync.data.ConflictRule
 import com.opensync.foldersync.data.FolderPair
 import com.opensync.foldersync.data.ScheduleMode
-import com.opensync.foldersync.data.SyncMode
 import com.opensync.foldersync.data.SyncDirection
+import com.opensync.foldersync.data.SyncMode
+import com.opensync.foldersync.data.VpnType
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
@@ -88,8 +89,20 @@ object SettingsBackupCodec {
         }
     }
 
-    /** [password] is the plaintext; the row's own [Account.passwordEnc] is useless off this phone. */
-    fun accountToJson(a: Account, password: String): JSONObject = JSONObject()
+    data class RestoredAccount(
+        val account: Account,
+        val password: String,
+        val vpnPsk: String = "",
+        val vpnPassword: String = ""
+    )
+
+    /** [password], [vpnPsk], [vpnPassword] are the plaintext; the row's own encrypted fields are useless off this phone. */
+    fun accountToJson(
+        a: Account,
+        password: String,
+        vpnPsk: String = "",
+        vpnPassword: String = ""
+    ): JSONObject = JSONObject()
         .put("id", a.id)
         .put("name", a.name)
         .put("type", a.type.name)
@@ -103,15 +116,24 @@ object SettingsBackupCodec {
         .put("allowSelfSigned", a.allowSelfSigned)
         .put("domain", a.domain)
         .put("sshHostKeyFingerprint", a.sshHostKeyFingerprint)
+        .put("useVpn", a.useVpn)
+        .put("wireGuardTunnelName", a.wireGuardTunnelName)
+        .put("vpnType", a.vpnType.name)
+        .put("vpnServer", a.vpnServer)
+        .put("vpnIpsecIdentifier", a.vpnIpsecIdentifier)
+        .put("vpnPsk", vpnPsk)
+        .put("vpnUsername", a.vpnUsername)
+        .put("vpnPassword", vpnPassword)
 
     /**
-     * Returns the account (id 0, [Account.passwordEnc] blank) and its plaintext password, or null for
+     * Returns the account (id 0, encrypted fields blank) and its plaintext credentials, or null for
      * an account type this version doesn't know.
      */
-    fun accountFromJson(o: JSONObject): Pair<Account, String>? {
+    fun accountFromJson(o: JSONObject): RestoredAccount? {
         val type = runCatching { AccountType.valueOf(o.getString("type")) }.getOrNull() ?: return null
         val d = Account(name = "", type = type)
-        return Account(
+        val vpnType = runCatching { VpnType.valueOf(o.optString("vpnType", d.vpnType.name)) }.getOrDefault(d.vpnType)
+        val account = Account(
             name = o.getString("name"),
             type = type,
             host = o.optString("host", d.host),
@@ -122,8 +144,20 @@ object SettingsBackupCodec {
             passiveMode = o.optBoolean("passiveMode", d.passiveMode),
             allowSelfSigned = o.optBoolean("allowSelfSigned", d.allowSelfSigned),
             domain = o.optString("domain", d.domain),
-            sshHostKeyFingerprint = o.optString("sshHostKeyFingerprint", d.sshHostKeyFingerprint)
-        ) to o.optString("password", "")
+            sshHostKeyFingerprint = o.optString("sshHostKeyFingerprint", d.sshHostKeyFingerprint),
+            useVpn = o.optBoolean("useVpn", d.useVpn),
+            wireGuardTunnelName = o.optString("wireGuardTunnelName", d.wireGuardTunnelName),
+            vpnType = vpnType,
+            vpnServer = o.optString("vpnServer", d.vpnServer),
+            vpnIpsecIdentifier = o.optString("vpnIpsecIdentifier", d.vpnIpsecIdentifier),
+            vpnUsername = o.optString("vpnUsername", d.vpnUsername)
+        )
+        return RestoredAccount(
+            account = account,
+            password = o.optString("password", ""),
+            vpnPsk = o.optString("vpnPsk", ""),
+            vpnPassword = o.optString("vpnPassword", "")
+        )
     }
 
     /** Provides the pair to json result required by the settings backup codec component. */
@@ -148,6 +182,8 @@ object SettingsBackupCodec {
         .put("daysOfWeek", p.daysOfWeek)
         .put("requireWifi", p.requireWifi)
         .put("requireCharging", p.requireCharging)
+        .put("requireDeviceIdle", p.requireDeviceIdle)
+        .put("ignoreDotFiles", p.ignoreDotFiles)
         .put("enabled", p.enabled)
 
     /** The pair as backed up: id 0, never synced, and [FolderPair.remoteAccountId] still the *old* phone's id. */
@@ -177,6 +213,8 @@ object SettingsBackupCodec {
             daysOfWeek = o.optInt("daysOfWeek", d.daysOfWeek),
             requireWifi = o.optBoolean("requireWifi", d.requireWifi),
             requireCharging = o.optBoolean("requireCharging", d.requireCharging),
+            requireDeviceIdle = o.optBoolean("requireDeviceIdle", d.requireDeviceIdle),
+            ignoreDotFiles = o.optBoolean("ignoreDotFiles", d.ignoreDotFiles),
             enabled = o.optBoolean("enabled", d.enabled)
         )
     }

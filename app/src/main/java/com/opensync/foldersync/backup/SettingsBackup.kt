@@ -2,6 +2,7 @@ package com.opensync.foldersync.backup
 
 import com.opensync.foldersync.Graph
 import com.opensync.foldersync.crypto.CryptoManager
+import com.opensync.foldersync.data.SyncLogRetention
 import com.opensync.foldersync.notes.RemoteNotes
 import com.opensync.foldersync.update.AppPrefs
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +32,14 @@ object SettingsBackup {
         val prefs = AppPrefs(Graph.appContext)
         val accounts = JSONArray()
         db.accountDao().getAll().forEach {
-            accounts.put(SettingsBackupCodec.accountToJson(it, CryptoManager.decrypt(it.passwordEnc)))
+            accounts.put(
+                SettingsBackupCodec.accountToJson(
+                    it,
+                    CryptoManager.decrypt(it.passwordEnc),
+                    CryptoManager.decrypt(it.vpnPskEnc),
+                    CryptoManager.decrypt(it.vpnPasswordEnc)
+                )
+            )
         }
         val pairs = JSONArray()
         db.folderPairDao().getAll().forEach { pairs.put(SettingsBackupCodec.pairToJson(it)) }
@@ -54,6 +62,7 @@ object SettingsBackup {
                     .put("backupEmailEnabled", prefs.backupEmailEnabled)
                     .put("backupEmailDailyLimitEnabled", prefs.backupEmailDailyLimitEnabled)
                     .put("conciseDiagnosticLogging", prefs.conciseDiagnosticLogging)
+                    .put("syncLogRetention", prefs.syncLogRetention.days)
                     .put("backupEmailRecipient", prefs.backupEmailRecipient)
                     .put("backupSmtpHost", prefs.backupSmtpHost)
                     .put("backupSmtpPort", prefs.backupSmtpPort)
@@ -81,8 +90,12 @@ object SettingsBackup {
         val accounts = payload.optJSONArray("accounts") ?: JSONArray()
         for (i in 0 until accounts.length()) {
             val o = accounts.getJSONObject(i)
-            val (parsed, password) = SettingsBackupCodec.accountFromJson(o) ?: continue
-            val account = parsed.copy(passwordEnc = CryptoManager.encrypt(password))
+            val restored = SettingsBackupCodec.accountFromJson(o) ?: continue
+            val account = restored.account.copy(
+                passwordEnc = CryptoManager.encrypt(restored.password),
+                vpnPskEnc = CryptoManager.encrypt(restored.vpnPsk),
+                vpnPasswordEnc = CryptoManager.encrypt(restored.vpnPassword)
+            )
             val match = existingAccounts.firstOrNull { it.type == account.type && it.name == account.name }
             val newId = if (match != null) {
                 db.accountDao().update(account.copy(id = match.id))
@@ -135,6 +148,9 @@ object SettingsBackup {
             if (p.has("conciseDiagnosticLogging")) {
                 prefs.conciseDiagnosticLogging = p.optBoolean("conciseDiagnosticLogging")
             }
+            if (p.has("syncLogRetention")) {
+                prefs.syncLogRetention = SyncLogRetention.fromStoredValue(p.opt("syncLogRetention")?.toString())
+            }
             if (p.has("backupEmailRecipient")) prefs.backupEmailRecipient = p.optString("backupEmailRecipient")
             if (p.has("backupSmtpHost")) prefs.backupSmtpHost = p.optString("backupSmtpHost")
             if (p.has("backupSmtpPort")) prefs.backupSmtpPort = p.optString("backupSmtpPort", "587")
@@ -145,6 +161,10 @@ object SettingsBackup {
             p.optJSONArray("pinnedNotes")?.let { arr ->
                 prefs.pinnedNotes = prefs.pinnedNotes + (0 until arr.length()).map { arr.getString(it) }
             }
+        }
+
+        AppPrefs(Graph.appContext).syncLogRetention.cutoff(System.currentTimeMillis())?.let {
+            db.syncLogDao().deleteExpiredBefore(it)
         }
 
         Graph.syncManager.rescheduleAll()

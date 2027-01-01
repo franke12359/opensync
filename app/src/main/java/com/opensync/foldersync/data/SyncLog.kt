@@ -44,6 +44,10 @@ interface SyncLogDao {
     @Query("SELECT * FROM sync_logs ORDER BY CASE WHEN endTime = 0 THEN 1 ELSE 0 END DESC, endTime DESC, startTime DESC LIMIT :limit")
     fun observeRecent(limit: Int = 200): Flow<List<SyncLog>>
 
+    /** Observes completed runs for one folder pair, ordered from newest to oldest. */
+    @Query("SELECT * FROM sync_logs WHERE pairId = :pairId AND endTime > 0 ORDER BY endTime DESC, startTime DESC")
+    fun observeForPair(pairId: Long): Flow<List<SyncLog>>
+
     /** Adds the value to the data store. */
     @Insert
     suspend fun insert(log: SyncLog): Long
@@ -56,8 +60,12 @@ interface SyncLogDao {
     @Query("SELECT * FROM sync_logs WHERE pairId = :pairId AND state IN ('RUNNING', 'INTERRUPTED') ORDER BY startTime DESC LIMIT 1")
     suspend fun findResumableBackup(pairId: Long): SyncLog?
 
+    /** Sanitizes any oversized details strings to prevent SQLite CursorWindow 2MB crashes. */
+    @Query("UPDATE sync_logs SET details = '[... Log details truncated to 500 KB ...]' || char(10) || substr(details, -499900) WHERE length(details) > 500000")
+    suspend fun sanitizeOversizedDetails(): Int
+
     /** Provides the append detail sync result required by the sync log component. */
-    @Query("UPDATE sync_logs SET details = CASE WHEN details = '' THEN :entry ELSE details || char(10) || :entry END, lastActivityTime = :activityTime WHERE id = :id")
+    @Query("UPDATE sync_logs SET details = CASE WHEN details = '' AND length(:entry) <= 500000 THEN :entry WHEN details = '' THEN '[... Log truncated to 500 KB ...]' || char(10) || substr(:entry, -499900) WHEN length(details) + length(:entry) + 1 <= 500000 THEN details || char(10) || :entry ELSE '[... Log truncated to 500 KB ...]' || char(10) || substr(details || char(10) || :entry, -499900) END, lastActivityTime = :activityTime WHERE id = :id")
     fun appendDetailSync(id: Long, entry: String, activityTime: Long)
 
     /** Provides the record backup copy sync result required by the sync log component. */
@@ -69,7 +77,7 @@ interface SyncLogDao {
     fun touchBackupSync(id: Long, activityTime: Long)
 
     /** Provides the finish backup result required by the sync log component. */
-    @Query("UPDATE sync_logs SET state = :state, endTime = :endTime, lastActivityTime = :endTime, success = :success, filesCopied = :filesCopied, filesDeleted = :filesDeleted, conflicts = :conflicts, bytesTransferred = :bytesTransferred, message = :message, filesChecked = :filesChecked, syncTrigger = :syncTrigger WHERE id = :id")
+    @Query("UPDATE sync_logs SET state = :state, endTime = :endTime, lastActivityTime = :endTime, success = :success, filesCopied = :filesCopied, filesDeleted = :filesDeleted, conflicts = :conflicts, bytesTransferred = :bytesTransferred, message = :message, details = :details, filesChecked = :filesChecked, syncTrigger = :syncTrigger WHERE id = :id")
     suspend fun finishBackup(
         id: Long,
         state: String,
@@ -80,6 +88,7 @@ interface SyncLogDao {
         conflicts: Int,
         bytesTransferred: Long,
         message: String,
+        details: String,
         filesChecked: Int,
         syncTrigger: String
     )
@@ -100,7 +109,15 @@ interface SyncLogDao {
     @Query("DELETE FROM sync_logs WHERE state NOT IN ('RUNNING', 'INTERRUPTED')")
     suspend fun clear()
 
+    /** Deletes one completed entry without removing an active or resumable backup. */
+    @Query("DELETE FROM sync_logs WHERE id = :id AND state NOT IN ('RUNNING', 'INTERRUPTED')")
+    suspend fun deleteCompletedById(id: Long): Int
+
     /** Clears for pair from the current state. */
     @Query("DELETE FROM sync_logs WHERE pairId = :pairId")
     suspend fun clearForPair(pairId: Long)
+
+    /** Deletes expired completed entries while preserving resumable jobs. */
+    @Query("DELETE FROM sync_logs WHERE state NOT IN ('RUNNING', 'INTERRUPTED') AND endTime > 0 AND endTime < :cutoff")
+    suspend fun deleteExpiredBefore(cutoff: Long): Int
 }

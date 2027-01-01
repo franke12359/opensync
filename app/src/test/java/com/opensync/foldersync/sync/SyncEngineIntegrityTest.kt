@@ -2,8 +2,10 @@ package com.opensync.foldersync.sync
 
 import com.opensync.foldersync.data.FolderPair
 import com.opensync.foldersync.data.ConflictRule
+import com.opensync.foldersync.data.SyncStateEntry
 import com.opensync.foldersync.data.SyncDirection
 import com.opensync.foldersync.data.SyncMode
+import com.opensync.foldersync.files.FileOps
 import com.opensync.foldersync.provider.RemoteFile
 import com.opensync.foldersync.provider.StorageProvider
 import com.opensync.foldersync.provider.UploadProgress
@@ -44,6 +46,168 @@ class SyncEngineIntegrityTest {
         assertEquals(1, result.filesCopied)
         assertEquals(listOf("document.txt"), result.destinationSnapshot?.map { it.relPath })
         assertEquals(1_000L, result.destinationSnapshot?.single()?.modifiedTime)
+    }
+
+    @Test
+    fun restoreCopiesRemoteFilesToAndroidAndKeepsAndroidOnlyFiles() {
+        val remote = MemoryProvider(mapOf("from-backup.txt" to "restored".toByteArray()))
+        val android = MemoryProvider(mapOf("android-only.txt" to "keep me".toByteArray()))
+        val pair = FolderPair(
+            id = 1,
+            name = "restore-test",
+            localFolder = "android",
+            syncMode = SyncMode.RESTORE,
+            direction = SyncDirection.FROM_REMOTE,
+            deleteOrphans = true
+        )
+
+        val result = SyncEngine(
+            local = android,
+            remote = remote,
+            pair = pair,
+            tempDir = File(System.getProperty("java.io.tmpdir") ?: ".")
+        ).run(emptyList(), null)
+
+        assertEquals(setOf("from-backup.txt", "android-only.txt"), android.contents.keys)
+        assertArrayEquals("restored".toByteArray(), android.contents["from-backup.txt"])
+        assertEquals(setOf("from-backup.txt"), remote.contents.keys)
+        assertEquals(1, result.filesCopied)
+        assertTrue(result.newState.isEmpty())
+        assertEquals(null, result.destinationSnapshot)
+    }
+
+    @Test
+    fun restoreRemoteWinsConflictReplacesTheAndroidFile() {
+        val remote = MemoryProvider(mapOf("shared.txt" to "remote version".toByteArray()), modifiedTime = 2_000L)
+        val android = MemoryProvider(mapOf("shared.txt" to "local version".toByteArray()), modifiedTime = 1_000L)
+        val pair = FolderPair(
+            id = 1,
+            name = "restore-remote-wins-test",
+            localFolder = "android",
+            syncMode = SyncMode.RESTORE,
+            conflictRule = ConflictRule.REMOTE_WINS,
+            versionExistingFiles = false
+        )
+
+        val result = SyncEngine(
+            local = android,
+            remote = remote,
+            pair = pair,
+            tempDir = File(System.getProperty("java.io.tmpdir") ?: ".")
+        ).run(emptyList(), null)
+
+        assertArrayEquals("remote version".toByteArray(), android.contents["shared.txt"])
+        assertEquals(1, result.filesCopied)
+        assertArrayEquals("remote version".toByteArray(), remote.contents["shared.txt"])
+    }
+
+    @Test
+    fun restoreLocalWinsConflictKeepsTheAndroidFile() {
+        val remote = MemoryProvider(mapOf("shared.txt" to "remote version".toByteArray()), modifiedTime = 2_000L)
+        val android = MemoryProvider(mapOf("shared.txt" to "local version".toByteArray()), modifiedTime = 1_000L)
+        val pair = FolderPair(
+            id = 1,
+            name = "restore-local-wins-test",
+            localFolder = "android",
+            syncMode = SyncMode.RESTORE,
+            conflictRule = ConflictRule.LOCAL_WINS,
+            versionExistingFiles = false
+        )
+
+        val result = SyncEngine(
+            local = android,
+            remote = remote,
+            pair = pair,
+            tempDir = File(System.getProperty("java.io.tmpdir") ?: ".")
+        ).run(emptyList(), null)
+
+        assertArrayEquals("local version".toByteArray(), android.contents["shared.txt"])
+        assertEquals(0, result.filesCopied)
+        assertArrayEquals("remote version".toByteArray(), remote.contents["shared.txt"])
+    }
+
+    @Test
+    fun ignoresDotPrefixedFilesAndFoldersWhenConfigured() {
+        val source = MemoryProvider(
+            mapOf(
+                "visible.txt" to byteArrayOf(1),
+                ".hidden.txt" to byteArrayOf(2),
+                ".cache/inside.txt" to byteArrayOf(3)
+            )
+        )
+        val destination = MemoryProvider()
+        val pair = FolderPair(
+            id = 1,
+            name = "dot-file-test",
+            localFolder = "source",
+            syncMode = SyncMode.BACKUP,
+            ignoreDotFiles = true
+        )
+
+        val result = engine(source, destination, pair).run(emptyList(), null)
+
+        assertEquals(setOf("visible.txt"), destination.contents.keys)
+        assertEquals(1, result.filesCopied)
+    }
+
+    @Test
+    fun appliesDirectoryWhitelistAndBlacklistDuringSync() {
+        val source = MemoryProvider(
+            mapOf(
+                "Photos/photo.jpg" to byteArrayOf(1),
+                "Photos/cache/temporary.txt" to byteArrayOf(2),
+                "Documents/readme.txt" to byteArrayOf(3)
+            )
+        )
+        val destination = MemoryProvider()
+        val pair = FolderPair(
+            id = 1,
+            name = "directory-filter-test",
+            localFolder = "source",
+            syncMode = SyncMode.BACKUP,
+            includeSubfolders = true,
+            includeFilter = "Photos/",
+            excludeFilter = "cache/"
+        )
+
+        val result = engine(source, destination, pair).run(emptyList(), null)
+
+        assertEquals(setOf("Photos/photo.jpg"), destination.contents.keys)
+        assertEquals(1, result.filesCopied)
+    }
+
+    @Test
+    fun ignoredDotFilesFromPreviousStateAreNotDeleted() {
+        val source = MemoryProvider()
+        val destination = MemoryProvider(mapOf(".hidden.txt" to byteArrayOf(1)))
+        val pair = FolderPair(
+            id = 1,
+            name = "dot-file-state-test",
+            localFolder = "source",
+            syncMode = SyncMode.TWO_WAY,
+            deleteOrphans = true,
+            ignoreDotFiles = true
+        )
+        val previous = SyncStateEntry(1, ".hidden.txt", 1, 1_000L, 1, 1_000L)
+
+        val result = engine(source, destination, pair).run(listOf(previous), null)
+
+        assertTrue(destination.contents.containsKey(".hidden.txt"))
+        assertEquals(0, result.filesDeleted)
+    }
+
+    @Test
+    fun countsFilesRecursivelyWithoutCountingDirectories() {
+        val provider = MemoryProvider(
+            mapOf(
+                "parent/first.txt" to byteArrayOf(1),
+                "parent/nested/second.txt" to byteArrayOf(2),
+                "parent/nested/third.txt" to byteArrayOf(3),
+                "outside.txt" to byteArrayOf(4)
+            )
+        )
+
+        assertEquals(3L, FileOps.countFilesTree(provider, "parent"))
     }
 
     @Test
@@ -142,11 +306,13 @@ class SyncEngineIntegrityTest {
     }
 
     @Test
-    fun oneWayTransferPlanCopiesSmallestFilesFirst() {
+    fun oneWayTransferPlanCopiesMostPopulatedDirectoriesFirst() {
         val source = MemoryProvider(
             linkedMapOf(
-                "large.txt" to ByteArray(9) { it.toByte() },
-                "small.txt" to byteArrayOf(1)
+                "quiet/first.txt" to byteArrayOf(1),
+                "busy/large.txt" to ByteArray(9) { it.toByte() },
+                "busy/small.txt" to byteArrayOf(1),
+                "busy/middle.txt" to ByteArray(5) { it.toByte() }
             )
         )
         val destination = MemoryProvider()
@@ -161,13 +327,27 @@ class SyncEngineIntegrityTest {
 
         engine(source, destination).run(emptyList(), progress)
 
-        assertEquals(listOf("↑ small.txt → small.txt", "↑ large.txt → large.txt"), transferOrder)
+        assertEquals(
+            listOf(
+                "↑ small.txt → small.txt",
+                "↑ middle.txt → middle.txt",
+                "↑ large.txt → large.txt",
+                "↑ first.txt → first.txt"
+            ),
+            transferOrder
+        )
     }
 
     @Test
-    fun twoWayTransferPlanSortsUploadsAndDownloadsTogetherBySize() {
-        val local = MemoryProvider(mapOf("large-local.txt" to ByteArray(9) { it.toByte() }))
-        val remote = MemoryProvider(mapOf("small-remote.txt" to byteArrayOf(1)))
+    fun twoWayTransferPlanCopiesMostPopulatedDestinationDirectoryFirst() {
+        val local = MemoryProvider(
+            mapOf(
+                "busy/large-local.txt" to ByteArray(9) { it.toByte() },
+                "busy/small-local.txt" to byteArrayOf(1),
+                "busy/middle-local.txt" to ByteArray(5) { it.toByte() }
+            )
+        )
+        val remote = MemoryProvider(mapOf("quiet/small-remote.txt" to byteArrayOf(1)))
         val transferOrder = mutableListOf<String>()
         val progress = object : SyncEngine.Progress {
             override fun update(message: String, done: Int, total: Int) = Unit
@@ -186,7 +366,12 @@ class SyncEngineIntegrityTest {
         sync.run(emptyList(), progress)
 
         assertEquals(
-            listOf("↓ small-remote.txt → small-remote.txt", "↑ large-local.txt → large-local.txt"),
+            listOf(
+                "↑ small-local.txt → small-local.txt",
+                "↑ middle-local.txt → middle-local.txt",
+                "↑ large-local.txt → large-local.txt",
+                "↓ small-remote.txt → small-remote.txt"
+            ),
             transferOrder
         )
     }
@@ -232,16 +417,20 @@ class SyncEngineIntegrityTest {
         assertTrue(failure.message.orEmpty().contains("restoring the previous destination also failed"))
     }
 
-    private fun engine(source: StorageProvider, destination: StorageProvider) = SyncEngine(
-        source,
-        destination,
-        FolderPair(
+    private fun engine(
+        source: StorageProvider,
+        destination: StorageProvider,
+        pair: FolderPair = FolderPair(
             id = 1,
             name = "integrity-test",
             localFolder = "source",
             syncMode = SyncMode.LEGACY,
             direction = SyncDirection.TO_REMOTE
-        ),
+        )
+    ) = SyncEngine(
+        source,
+        destination,
+        pair,
         File(System.getProperty("java.io.tmpdir") ?: ".")
     )
 
@@ -259,13 +448,24 @@ class SyncEngineIntegrityTest {
 
         override fun listDir(relDir: String): List<RemoteFile> {
             listDirCalls++
-            return if (relDir.isEmpty()) {
-                contents.map { (path, data) ->
-                    RemoteFile(path, path, false, data.size.toLong(), modifiedTime)
-                }
-            } else {
-                emptyList()
+            val prefix = if (relDir.isEmpty()) "" else "$relDir/"
+            val children = LinkedHashMap<String, RemoteFile>()
+            contents.forEach { (path, data) ->
+                if (!path.startsWith(prefix)) return@forEach
+                val remainder = path.removePrefix(prefix)
+                if (remainder.isEmpty()) return@forEach
+                val name = remainder.substringBefore('/')
+                val childPath = if (relDir.isEmpty()) name else "$relDir/$name"
+                val isDirectory = remainder.contains('/')
+                children[childPath] = RemoteFile(
+                    childPath,
+                    name,
+                    isDirectory,
+                    if (isDirectory) 0L else data.size.toLong(),
+                    modifiedTime
+                )
             }
+            return children.values.toList()
         }
 
         override fun stat(relPath: String): RemoteFile? = contents[relPath]?.let { data ->

@@ -65,4 +65,17 @@ object FileOps {
             p.deleteFile(rel)
         }
     }
+
+    /** Counts regular files below a directory without counting the directory itself. */
+    fun countFilesTree(p: StorageProvider, rel: String): Long {
+        var count = 0L
+        val stack = ArrayDeque<String>()
+        stack.addLast(rel)
+        while (stack.isNotEmpty()) {
+            for (child in p.listDir(stack.removeLast())) {
+                if (child.isDirectory) stack.addLast(child.relPath) else count++
+            }
+        }
+        return count
+    }
 }

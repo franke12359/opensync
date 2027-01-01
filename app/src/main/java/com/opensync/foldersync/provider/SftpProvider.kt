@@ -43,6 +43,7 @@ class SftpProvider(
             put("StrictHostKeyChecking", "yes")
             put("PreferredAuthentications", "password,keyboard-interactive")
         })
+        s.setTimeout(ProviderTimeouts.TRANSFER_TIMEOUT_MILLIS.toInt())
         var ch: ChannelSftp? = null
         try {
             s.connect(20_000)

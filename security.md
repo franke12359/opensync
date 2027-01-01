@@ -39,6 +39,16 @@ und SHA-256-Pin-Prüfung liegen unter `app/src/test`.
 - **Unverschlüsselte Transporte:** FTP und unverschlüsseltes HTTP/WebDAV können Zugangsdaten und
   Inhalte im Netzwerk offenlegen. Bevorzuge SFTP mit geprüftem Host-Key, FTPS oder HTTPS mit
   normaler Zertifikatsprüfung.
+- **WireGuard-Freigabe ist noch keine VPN-Steuerung:** OpenSync prüft, ob die offizielle
+  WireGuard-App installiert ist und deren `CONTROL_TUNNELS`-Berechtigung verfügbar/erteilt ist. Eine
+  erteilte Freigabe startet noch keinen Tunnel. Zusätzlich muss der Nutzer in WireGuard „Allow remote
+  control apps“ einschalten. Die App bietet keine API zum Auflisten ihrer Tunnel oder zur Bestätigung
+  eines Start-/Stopp-Befehls; OpenSync führt solche Befehle derzeit nicht aus.
+- **Legacy-IPSec-Daten:** Die bisherigen IPSec-Eingaben sind aus der Kontenoberfläche entfernt.
+  Gespeicherte PSK- und VPN-Passwortwerte bleiben verschlüsselt in Room und in passwortgeschützten
+  Einstellungs-Backups erhalten. `IpsecVpnManager` baut keinen Tunnel auf; bestehende Konten mit
+  aktiviertem Alt-Schalter scheitern vor dem Remote-Login. Die Verschlüsselung dieser Altwerte ersetzt
+  weder eine echte VPN-Verbindung noch schützt sie den Transport.
 - Kontopasswörter und OAuth-Refresh-Tokens werden mit AES-GCM unter einem Android-Keystore-Schlüssel
   gespeichert; die geprüften OAuth-Flows verwenden PKCE. In den geprüften Pfaden wurde kein direkter
   Authentifizierungs-Bypass festgestellt.

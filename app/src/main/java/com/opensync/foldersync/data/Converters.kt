@@ -8,6 +8,9 @@ class Converters {
     @TypeConverter fun toAccountType(v: String): AccountType = AccountType.valueOf(v)
     @TypeConverter fun fromAccountType(v: AccountType): String = v.name
 
+    @TypeConverter fun toVpnType(v: String): VpnType = runCatching { VpnType.valueOf(v) }.getOrDefault(VpnType.IPSEC_XAUTH_PSK)
+    @TypeConverter fun fromVpnType(v: VpnType): String = v.name
+
     @TypeConverter fun toSyncDirection(v: String): SyncDirection = SyncDirection.valueOf(v)
     @TypeConverter fun fromSyncDirection(v: SyncDirection): String = v.name
 

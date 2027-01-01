@@ -21,7 +21,9 @@ import com.opensync.foldersync.share.ShareBundle
 import com.opensync.foldersync.share.ShareUtil
 import com.opensync.foldersync.update.AppPrefs
 import com.opensync.foldersync.vault.VaultManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -46,7 +48,12 @@ data class ExplorerUiState(
     val showHidden: Boolean = false,
     val hasClipboard: Boolean = false,
     val pendingShareCount: Int = 0,
-    val busyMessage: String? = null
+    val busyMessage: String? = null,
+    val directoryFileCounts: Map<String, Long> = emptyMap(),
+    val directoryCountsLoading: Boolean = false,
+    val deleteDirectoryFileCounts: Map<String, Long> = emptyMap(),
+    val deleteCountsLoading: Boolean = false,
+    val deleteCountsError: String? = null
 ) {
     val inSelectionMode: Boolean get() = selection.isNotEmpty()
     val canGoUp: Boolean get() = relDir.isNotEmpty()
@@ -66,6 +73,8 @@ class ExplorerViewModel : ViewModel() {
 
     private var raw: List<RemoteFile> = emptyList()
     private var pendingShares: List<SharedItem> = emptyList()
+    private var navigationRequest = 0L
+    private var directoryCountJob: Job? = null
 
     /** Remembered list scroll position, so opening a file and coming back keeps your place. */
     var listIndex = 0
@@ -158,16 +167,64 @@ class ExplorerViewModel : ViewModel() {
 
     /** Navigates to the requested location within the current screen. */
     fun navigate(relDir: String) {
+        val request = ++navigationRequest
+        directoryCountJob?.cancel()
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, error = null, relDir = relDir, selection = emptySet()) }
+            _state.update {
+                it.copy(
+                    loading = true,
+                    error = null,
+                    relDir = relDir,
+                    selection = emptySet(),
+                    directoryFileCounts = emptyMap(),
+                    directoryCountsLoading = false
+                )
+            }
             try {
-                raw = repo.list(relDir)
-                _state.update { it.copy(entries = display(it), loading = false) }
+                val listedEntries = repo.list(relDir)
+                if (request != navigationRequest) return@launch
+                raw = listedEntries
+                val directories = raw.filter(RemoteFile::isDirectory)
+                _state.update {
+                    it.copy(
+                        entries = display(it),
+                        loading = false,
+                        directoryCountsLoading = directories.isNotEmpty()
+                    )
+                }
+                if (directories.isNotEmpty()) {
+                    directoryCountJob = viewModelScope.launch {
+                        val counts = mutableMapOf<String, Long>()
+                        for (directory in directories) {
+                            try {
+                                counts[directory.relPath] = repo.countFilesRecursively(directory)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                // Keep an unavailable count distinguishable from a still-loading one in the UI.
+                            }
+                            if (request != navigationRequest) return@launch
+                            _state.update { state ->
+                                if (request == navigationRequest) {
+                                    state.copy(directoryFileCounts = counts.toMap())
+                                } else {
+                                    state
+                                }
+                            }
+                        }
+                        _state.update { state ->
+                            if (request == navigationRequest) state.copy(directoryCountsLoading = false) else state
+                        }
+                    }
+                }
             } catch (e: Exception) {
+                if (request != navigationRequest) return@launch
                 raw = emptyList()
                 _state.update {
                     it.copy(entries = emptyList(), loading = false,
-                        error = e.message ?: Graph.appContext.getString(R.string.cannot_open_folder))
+                        error = e.message ?: Graph.appContext.getString(R.string.cannot_open_folder),
+                        directoryFileCounts = emptyMap(),
+                        directoryCountsLoading = false)
                 }
             }
         }
@@ -287,6 +344,34 @@ class ExplorerViewModel : ViewModel() {
                 refresh()
             } catch (e: Exception) {
                 _state.update { it.copy(busyMessage = null, error = e.message ?: Graph.appContext.getString(R.string.cannot_delete)) }
+            }
+        }
+    }
+
+    /** Loads recursive file counts for the selected directories before deletion confirmation. */
+    fun loadDeleteDirectoryFileCounts() {
+        val directories = selectedItems().filter(RemoteFile::isDirectory)
+        _state.update {
+            it.copy(
+                deleteDirectoryFileCounts = emptyMap(),
+                deleteCountsLoading = directories.isNotEmpty(),
+                deleteCountsError = null
+            )
+        }
+        if (directories.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val counts = directories.associate { item -> item.relPath to repo.countFilesRecursively(item) }
+                _state.update { it.copy(deleteDirectoryFileCounts = counts, deleteCountsLoading = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        deleteCountsLoading = false,
+                        deleteCountsError = e.message ?: Graph.appContext.getString(R.string.cannot_list_folder)
+                    )
+                }
             }
         }
     }

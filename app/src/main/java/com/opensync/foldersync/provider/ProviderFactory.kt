@@ -5,7 +5,9 @@ import com.opensync.foldersync.data.Account
 import com.opensync.foldersync.data.AccountType
 import com.opensync.foldersync.util.PathUtil
 
-/** Builds a [StorageProvider] rooted at the folder used by a particular sync. */
+/**
+ * Builds a rooted provider for the selected account.
+ */
 object ProviderFactory {
 
     /** Provides the for local result required by the provider factory component. */
@@ -18,7 +20,7 @@ object ProviderFactory {
     fun forAccount(
         account: Account,
         subPath: String,
-        onFtpActivity: ((String) -> Unit)? = null
+        onActivityLog: ((String) -> Unit)? = null
     ): StorageProvider {
         val password = CryptoManager.decrypt(account.passwordEnc)
         val port = if (account.port > 0) account.port else account.defaultPort()
@@ -32,7 +34,7 @@ object ProviderFactory {
                     password = password, rootPath = PathUtil.join(account.basePath, subPath),
                     useTls = false, passiveMode = account.passiveMode,
                     allowSelfSigned = account.allowSelfSigned,
-                    onActivityLog = onFtpActivity ?: {}
+                    onActivityLog = onActivityLog ?: {}
                 )
 
             AccountType.FTPS ->
@@ -41,7 +43,7 @@ object ProviderFactory {
                     password = password, rootPath = PathUtil.join(account.basePath, subPath),
                     useTls = true, passiveMode = account.passiveMode,
                     allowSelfSigned = account.allowSelfSigned,
-                    onActivityLog = onFtpActivity ?: {}
+                    onActivityLog = onActivityLog ?: {}
                 )
 
             AccountType.SFTP ->
@@ -55,7 +57,8 @@ object ProviderFactory {
                 SmbProvider(
                     host = account.host, port = port, domain = account.domain,
                     username = account.username, password = password,
-                    rootPath = PathUtil.join(account.basePath, subPath)
+                    rootPath = PathUtil.join(account.basePath, subPath),
+                    onActivityLog = onActivityLog ?: {}
                 )
 
             AccountType.WEBDAV -> {
@@ -101,11 +104,13 @@ object ProviderFactory {
                     }
                 )
         }
-        return if (account.type == AccountType.LOCAL) provider else CoordinatedStorageProvider(
+        if (account.type == AccountType.LOCAL) return provider
+        val coordinated = CoordinatedStorageProvider(
             delegate = provider,
             namespace = account.id.toString(),
             rootPath = PathUtil.join(account.basePath, subPath)
         )
+        return coordinated
     }
 
     /** Provides the ensure scheme result required by the provider factory component. */

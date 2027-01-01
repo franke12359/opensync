@@ -5,6 +5,7 @@ import com.opensync.foldersync.data.FolderPair
 import com.opensync.foldersync.data.SyncMode
 import com.opensync.foldersync.data.SyncDirection
 import com.opensync.foldersync.data.SyncStateEntry
+import com.opensync.foldersync.data.SyncSourceSnapshotEntry
 import com.opensync.foldersync.provider.LocalProvider
 import com.opensync.foldersync.provider.MultiLocalProvider
 import com.opensync.foldersync.provider.RemoteFile
@@ -49,6 +50,9 @@ class SyncEngine(
         /** Provides the log result required by the sync engine component. */
         fun log(message: String) = Unit
 
+        /** Records a log entry that belongs only in the detailed sync log. */
+        fun logDetail(message: String) = Unit
+
         /** Publishes and records a warning that should be visible to the user. */
         fun warning(message: String) = log(message)
 
@@ -88,7 +92,8 @@ class SyncEngine(
         val message: String,
         val newState: List<SyncStateEntry>,
         val filesChecked: Int = 0,
-        val destinationSnapshot: List<RemoteFile>? = null
+        val destinationSnapshot: List<RemoteFile>? = null,
+        val sourceSnapshot: List<SyncSourceSnapshotEntry>? = null
     )
 
     private var copied = 0
@@ -139,41 +144,47 @@ class SyncEngine(
         skippedDirectories.clear()
         coordinationTimeouts.clear()
         if (isCancelled()) throw InterruptedException("Sync cancelled")
-        progress?.phase("Connecting to source…")
+        val isIncoming = pair.syncMode == SyncMode.RESTORE ||
+            pair.syncMode == SyncMode.LEGACY && pair.direction == SyncDirection.FROM_REMOTE
+        val localSide = if (isIncoming) "Android destination" else "local source"
+        val remoteSide = if (isIncoming) "remote source" else "remote destination"
+        progress?.phase("Connecting to $localSide…")
         local.connect()
         try {
-            progress?.phase("Connecting to destination…")
+            progress?.phase("Connecting to $remoteSide…")
             remote.connect()
         } catch (e: Exception) {
             runCatching { local.close() }
             throw e
         }
         try {
-            val filter = SyncFilter(pair.includeFilter, pair.excludeFilter)
+            val filter = SyncFilter(pair.includeFilter, pair.excludeFilter, pair.ignoreDotFiles)
             logBackup(progress, "Sync run started for '${pair.name}'.")
-            logBackup(progress, "Scanning local source folder.")
-            progress?.phase("Scanning local source folder…")
+            logBackup(progress, "Scanning $localSide folder.")
+            progress?.phase("Scanning $localSide folder…")
             val localScan = scan(local, filter, isCancelled)
-            logBackup(progress, "Local scan complete: ${localScan.files.size} file(s), ${localScan.dirs.size} folder(s).")
+            logBackup(progress, "$localSide scan complete: ${localScan.files.size} file(s), ${localScan.dirs.size} folder(s).")
+            val sourceSnapshot = if (SourceSnapshotPolicy.isEligible(pair)) {
+                (localScan.files.values + localScan.dirs.values).map { entry ->
+                    SyncSourceSnapshotEntry(pair.id, entry.relPath, entry.isDirectory, entry.size, entry.modifiedTime)
+                }.sortedBy { it.relPath }
+            } else {
+                null
+            }
             val isTwoWay = pair.syncMode == SyncMode.TWO_WAY ||
                 pair.syncMode == SyncMode.LEGACY && pair.direction == SyncDirection.TWO_WAY
             val localFilesAreOutgoing = !isTwoWay &&
                 (pair.syncMode == SyncMode.BACKUP || pair.direction == SyncDirection.TO_REMOTE)
             var collisionPaths = emptySet<String>()
             var collisionDestinationPaths = emptySet<String>()
-            var adjustedPaths = emptyMap<String, String>()
             var destinationBySource = emptyMap<String, String>()
             if (localFilesAreOutgoing && (local is LocalProvider || local is MultiLocalProvider)) {
                 val portablePaths = portableDestinationPaths(localScan)
                 destinationBySource = portablePaths.destinationBySource
                 collisionPaths = portablePaths.collisionSourcePaths
                 collisionDestinationPaths = portablePaths.collisionDestinationPaths
-                adjustedPaths = portablePaths.adjustedPaths
-                destinationBySource.filter { (from, to) -> from != to }.forEach { (from, to) ->
-                    logBackup(progress, "Using portable destination filename: '$from' → '$to'.")
-                }
                 portablePaths.adjustedPaths.forEach { (from, to) ->
-                    logBackup(progress, "Adjusted local filename for the portable destination: '$from' → '$to'.")
+                    logBackupDetail(progress, "Adjusted local filename for the portable destination: '$from' → '$to'.")
                 }
                 collisionPaths.sorted().forEach { path ->
                     logBackup(progress, "Skipped due to portable filename collision: '$path'.")
@@ -181,25 +192,28 @@ class SyncEngine(
             }
             val cachedScan = cachedDestination?.let { scanSnapshot(it, filter) }
             val usingCachedDestination = cachedScan != null
-            if (usingCachedDestination) {
+            if (cachedScan != null) {
                 logBackup(
                     progress,
-                    "Reusing saved destination metadata: ${cachedScan?.files?.size ?: 0} file(s), " +
-                        "${cachedScan?.dirs?.size ?: 0} folder(s); destination scan skipped."
+                    "Reusing saved destination metadata: ${cachedScan.files.size} file(s), " +
+                        "${cachedScan.dirs.size} folder(s); destination scan skipped."
                 )
             } else {
                 if (cachedDestination != null) {
                     logBackup(progress, "Saved destination metadata was invalid; performing a fresh destination scan.")
                 }
-                logBackup(progress, "Scanning remote destination folder.")
-                progress?.phase("Scanning remote destination folder…")
+                logBackup(progress, "Scanning $remoteSide folder.")
+                progress?.phase("Scanning $remoteSide folder…")
             }
             val remoteScan = cachedScan ?: scan(remote, filter, isCancelled)
             if (!usingCachedDestination) {
-                logBackup(progress, "Remote scan complete: ${remoteScan.files.size} file(s), ${remoteScan.dirs.size} folder(s).")
+                logBackup(progress, "$remoteSide scan complete: ${remoteScan.files.size} file(s), ${remoteScan.dirs.size} folder(s).")
+            }
+            val trackedState = prevState.filterNot { state ->
+                pair.ignoreDotFiles && state.relPath.split('/').any { it.startsWith('.') }
             }
             val normalizedRemotePaths = if (isTwoWay) {
-                normalizedRemotePathByLocal(localScan, remoteScan, prevState)
+                normalizedRemotePathByLocal(localScan, remoteScan, trackedState)
             } else {
                 emptyMap()
             }
@@ -230,7 +244,7 @@ class SyncEngine(
                 remoteScan.files.remove(destinationPath)
             }
 
-            val stateForSync = prevState.filterNot { it.relPath in collisionPaths }
+            val stateForSync = trackedState.filterNot { it.relPath in collisionPaths }
             val newState = when (pair.syncMode) {
                 SyncMode.BACKUP -> {
                     mirror(
@@ -238,6 +252,13 @@ class SyncEngine(
                         deleteOrphans = false,
                         destinationBySource = destinationBySource,
                         protectedDestinationPaths = collisionDestinationPaths + collisionPaths
+                    )
+                    emptyList()
+                }
+                SyncMode.RESTORE -> {
+                    mirror(
+                        remoteScan, localScan, remote, local, progress, isCancelled, "↓",
+                        deleteOrphans = false
                     )
                     emptyList()
                 }
@@ -283,19 +304,16 @@ class SyncEngine(
                     append("; skipped due to portable filename collision: ")
                     append(collisionPaths.sorted().joinToString(", "))
                 }
-                if (adjustedPaths.isNotEmpty()) {
-                    append("; adjusted destination filename(s): ")
-                    append(adjustedPaths.entries.sortedBy { it.key }.joinToString(", ") { (from, to) ->
-                        "'$from' → '$to'"
-                    })
-                }
             }
             val destinationSnapshot = if (DestinationSnapshotPolicy.shouldStore(pair)) {
                 remoteScan.files.values.toList() + remoteScan.dirs.values
             } else {
                 null
             }
-            return Result(true, copied, deleted, conflicts, bytes, summary, finalState, filesChecked, destinationSnapshot)
+            return Result(
+                true, copied, deleted, conflicts, bytes, summary, finalState, filesChecked,
+                destinationSnapshot, sourceSnapshot
+            )
         } finally {
             directoryClaims.values.forEach { runCatching { it.close() } }
             directoryClaims.clear()
@@ -361,7 +379,7 @@ class SyncEngine(
                 }
                 if (f.isDirectory) {
                     val sourceRoot = p is MultiLocalProvider && dir.isEmpty()
-                    if (!sourceRoot && filter.excludesDir(f.name)) continue
+                    if (!sourceRoot && !filter.acceptsDirectory(f.name)) continue
                     out.dirs[f.relPath] = f
                     if (pair.includeSubfolders || sourceRoot) stack.addLast(f.relPath)
                 } else {
@@ -385,7 +403,7 @@ class SyncEngine(
                 return null
             }
             if (entry.isDirectory) {
-                if (!filter.excludesDir(name)) out.dirs[entry.relPath] = entry
+                if (filter.acceptsDirectory(name)) out.dirs[entry.relPath] = entry
             } else if (filter.acceptsFile(name)) {
                 out.files[entry.relPath] = entry
             }
@@ -450,19 +468,45 @@ class SyncEngine(
     private fun findDestinationFile(path: String, files: Map<String, RemoteFile>): RemoteFile? =
         files[path] ?: files.values.firstOrNull { it.relPath.equals(path, ignoreCase = true) }
 
-    private fun isUnchangedBackupFile(source: RemoteFile, destination: RemoteFile): Boolean =
-        pair.syncMode == SyncMode.BACKUP && source.size == destination.size &&
+    private fun <T> sortByDestinationDirectory(
+        items: List<T>,
+        directoryOf: (T) -> String?,
+        withinDirectory: Comparator<T>
+    ): List<T> {
+        val directoryCounts = items.mapNotNull { directoryOf(it)?.lowercase(Locale.ROOT) }
+            .groupingBy { it }
+            .eachCount()
+        return items.sortedWith(
+            compareByDescending<T> { item ->
+                directoryOf(item)?.lowercase(Locale.ROOT)?.let { directoryCounts[it] } ?: -1
+            }.thenBy { directoryOf(it)?.lowercase(Locale.ROOT).orEmpty() }
+                .then(withinDirectory)
+        )
+    }
+
+    private fun twoWayDestinationDirectory(plan: TwoWayPlan): String? = when (plan.action) {
+        TwoWayAction.UPLOAD, TwoWayAction.CONFLICT_UPLOAD, TwoWayAction.DELETE_REMOTE ->
+            plan.remoteRelPath.substringBeforeLast('/', "")
+        TwoWayAction.DOWNLOAD, TwoWayAction.CONFLICT_DOWNLOAD, TwoWayAction.DELETE_LOCAL ->
+            plan.localRelPath.substringBeforeLast('/', "")
+        else -> null
+    }
+
+    private fun isUnchangedOneWayFile(source: RemoteFile, destination: RemoteFile): Boolean =
+        (pair.syncMode == SyncMode.BACKUP || pair.syncMode == SyncMode.RESTORE) &&
+            source.size == destination.size &&
             destination.modifiedTimeHasTimeOfDay &&
             sameMinute(source.modifiedTime, destination.modifiedTime)
 
     private fun shouldOverwrite(source: RemoteFile, destination: RemoteFile): Boolean = when (pair.conflictRule) {
-        ConflictRule.LOCAL_WINS -> true
+        ConflictRule.LOCAL_WINS -> pair.syncMode != SyncMode.RESTORE
         ConflictRule.NEWER_WINS -> when {
             destination.modifiedTime <= 0L -> true
             !destination.modifiedTimeHasTimeOfDay -> isDateAfter(source.modifiedTime, destination.modifiedTime)
             else -> source.modifiedTime > destination.modifiedTime
         }
-        ConflictRule.REMOTE_WINS, ConflictRule.SKIP -> false
+        ConflictRule.REMOTE_WINS -> pair.syncMode == SyncMode.RESTORE
+        ConflictRule.SKIP -> false
     }
 
     private fun isDateAfter(candidate: Long, baseline: Long): Boolean {
@@ -479,7 +523,8 @@ class SyncEngine(
         destinationPath: String,
         existingPath: String
     ): Boolean = pair.versionExistingFiles && (
-        pair.syncMode == SyncMode.BACKUP || sourcePath != destinationPath || existingPath != destinationPath
+        pair.syncMode == SyncMode.BACKUP || pair.syncMode == SyncMode.RESTORE ||
+            sourcePath != destinationPath || existingPath != destinationPath
     )
 
     private fun versionedPath(
@@ -516,40 +561,58 @@ class SyncEngine(
     ) {
         val total = src.files.size
         val targetPathsLower = src.files.keys.mapTo(HashSet()) { (destinationBySource[it] ?: it).lowercase(Locale.ROOT) }
+        var unchangedFileCount = 0
         val transferPlan = src.files.mapNotNull { (sourceRel, sourceFile) ->
             val destinationRel = destinationBySource[sourceRel] ?: sourceRel
             val destinationFile = findDestinationFile(destinationRel, dst.files)
             if (destinationFile?.isDirectory == true) {
                 throw IOException("Cannot replace directory with file: '$destinationRel'")
             }
-            val unchangedBackup = destinationFile != null && isUnchangedBackupFile(sourceFile, destinationFile)
+            val unchangedBackup = destinationFile != null && isUnchangedOneWayFile(sourceFile, destinationFile)
             val metadataDiffers = destinationFile != null && differs(sourceFile, destinationFile)
             val overwriteAllowed = destinationFile != null && shouldOverwrite(sourceFile, destinationFile)
             if (destinationFile == null || !unchangedBackup && metadataDiffers && overwriteAllowed) {
                 MirrorCopy(sourceRel, destinationRel, sourceFile)
             } else {
                 val reason = when {
-                    unchangedBackup -> "destination size and timestamp match the backup"
+                    unchangedBackup -> "source and destination size and timestamp match"
                     !metadataDiffers -> "source and destination metadata already match"
                     else -> "conflict rule ${pair.conflictRule} retains the destination"
                 }
-                logBackup(progress, "Not copied '$sourceRel' → '$destinationRel': $reason.")
+                if (unchangedBackup) {
+                    unchangedFileCount++
+                } else {
+                    logBackup(progress, "Not copied '$sourceRel' → '$destinationRel': $reason.")
+                }
                 null
             }
-        }.sortedWith(compareBy<MirrorCopy> { it.file.size }.thenBy { it.sourceRelPath })
+        }.let { copies ->
+            sortByDestinationDirectory(
+                copies,
+                { it.destinationRelPath.substringBeforeLast('/', "") },
+                compareBy<MirrorCopy> { it.file.size }.thenBy { it.sourceRelPath }
+            )
+        }
+        if (unchangedFileCount > 0) {
+            logBackup(
+                progress,
+                "Skipped $unchangedFileCount file(s): source and destination size and timestamp match."
+            )
+        }
         val availableTransfers = transferPlan.filter { item ->
             claimDestinationDirectory(dstP, item.destinationRelPath.substringBeforeLast('/', ""), progress)
         }
         var completed = total - transferPlan.size + transferPlan.size - availableTransfers.size
         progress?.update("", completed, total)
-        val deletionSummary = if (pair.syncMode == SyncMode.BACKUP) {
-            "remote deletions are disabled."
-        } else {
-            "destination deletions are ${if (deleteOrphans) "enabled" else "disabled"}."
+        val deletionSummary = when (pair.syncMode) {
+            SyncMode.BACKUP -> "remote deletions are disabled."
+            SyncMode.RESTORE -> "Android destination deletions are disabled."
+            else -> "destination deletions are ${if (deleteOrphans) "enabled" else "disabled"}."
         }
         logBackup(
             progress,
-            "Sync plan: ${src.files.size} source file(s), ${transferPlan.size} transfer(s) ordered by ascending size; $deletionSummary"
+            "Sync plan: ${src.files.size} source file(s), ${transferPlan.size} transfer(s) grouped by destination directory " +
+                "with the most entries first; files within each directory are ordered by ascending size; $deletionSummary"
         )
         transferPlan.forEachIndexed { index, item ->
             logBackup(
@@ -564,6 +627,8 @@ class SyncEngine(
         val preservedDestinationPaths = protectedDestinationPaths.toMutableSet()
         if (pair.syncMode == SyncMode.BACKUP && remoteOnlyCount > 0) {
             logBackup(progress, "Keeping $remoteOnlyCount remote-only file(s); backup mode does not delete destination files.")
+        } else if (pair.syncMode == SyncMode.RESTORE && remoteOnlyCount > 0) {
+            logBackup(progress, "Keeping $remoteOnlyCount Android-only file(s); restore mode does not delete destination files.")
         }
         for (rel in src.dirs.keys.sortedBy { depth(it) }) {
             if (isCancelled()) throw InterruptedException("Sync cancelled")
@@ -642,6 +707,10 @@ class SyncEngine(
         progress?.log(message)
     }
 
+    private fun logBackupDetail(progress: Progress?, message: String) {
+        progress?.logDetail(message)
+    }
+
     // --- Two-way ---
 
     private fun twoWay(
@@ -706,20 +775,36 @@ class SyncEngine(
                 else -> maxOf(l?.size ?: 0L, r?.size ?: 0L)
             }
             TwoWayPlan(rel, rel, remoteRelPath, size, action, l, r)
-        }.sortedWith(compareBy<TwoWayPlan> { it.size }.thenBy { it.relPath })
+        }.let { unsortedPlans ->
+            sortByDestinationDirectory(
+                unsortedPlans,
+                ::twoWayDestinationDirectory,
+                compareBy<TwoWayPlan> { it.size }.thenBy { it.relPath }
+            )
+        }
         var completed = plans.count { it.action == TwoWayAction.RECORD || it.action == TwoWayAction.DROP }
         val total = plans.size
         progress?.update("", completed, total)
-        for (rel in localScan.dirs.keys.sortedBy { depth(it) }) {
-            if (isCancelled()) throw InterruptedException("Sync cancelled")
-            if (!remoteScan.dirs.containsKey(rel) && claimDestinationDirectory(remote, rel, progress)) {
-                remote.makeDir(rel)
-            }
+        val directoryEntryCounts = plans.mapNotNull(::twoWayDestinationDirectory)
+            .map { it.lowercase(Locale.ROOT) }
+            .groupingBy { it }
+            .eachCount()
+        val directoriesToCreate = mutableListOf<Pair<StorageProvider, String>>()
+        for (rel in localScan.dirs.keys) {
+            if (!remoteScan.dirs.containsKey(rel)) directoriesToCreate.add(remote to rel)
         }
-        for (rel in remoteScan.dirs.keys.sortedBy { depth(it) }) {
+        for (rel in remoteScan.dirs.keys) {
+            if (!localScan.dirs.containsKey(rel)) directoriesToCreate.add(local to rel)
+        }
+        val orderedDirectoriesToCreate = directoriesToCreate.sortedWith(
+            compareBy<Pair<StorageProvider, String>> { depth(it.second) }
+                .thenByDescending { directoryEntryCounts[it.second.lowercase(Locale.ROOT)] ?: 0 }
+                .thenBy { it.second.lowercase(Locale.ROOT) }
+        )
+        for ((destination, rel) in orderedDirectoriesToCreate) {
             if (isCancelled()) throw InterruptedException("Sync cancelled")
-            if (!localScan.dirs.containsKey(rel) && claimDestinationDirectory(local, rel, progress)) {
-                local.makeDir(rel)
+            if (claimDestinationDirectory(destination, rel, progress)) {
+                destination.makeDir(rel)
             }
         }
 
@@ -801,8 +886,10 @@ class SyncEngine(
         val b = File.createTempFile("osync", ".cmp", tempDir)
         return try {
             local.download(localRelPath, a)
-            remote.download(remoteRelPath, b)
+            downloadWithRecovery(remote, remoteRelPath, b, null, null)
             a.readBytes().contentEquals(b.readBytes())
+        } catch (e: RemoteTransferTimeoutException) {
+            throw e
         } catch (e: Exception) {
             false
         } finally {
@@ -907,7 +994,9 @@ class SyncEngine(
 
         try {
             ensureNotCancelled(isCancelled)
-            from.download(sourceRel, source) { received -> reportFileProgress(percentFor(received, 0, 50)) }
+            downloadWithRecovery(from, sourceRel, source, progress) { received ->
+                reportFileProgress(percentFor(received, 0, 50))
+            }
             ensureNotCancelled(isCancelled)
             if (source.length() != expectedSize) {
                 throw IOException(
@@ -923,7 +1012,7 @@ class SyncEngine(
             val previousDigest = if (existing != null) {
                 File.createTempFile("osync-previous", ".tmp", tempDir).also { backup ->
                     previous = backup
-                    to.download(destinationRel, backup)
+                    downloadWithRecovery(to, destinationRel, backup, progress, null)
                     if (backup.length() != existing.size) {
                         throw IOException("Could not safely preserve existing file '$destinationRel' before replacement")
                     }
@@ -934,10 +1023,12 @@ class SyncEngine(
 
             try {
                 ensureNotCancelled(isCancelled)
-                to.upload(source, destinationRel, mtime) { sent -> reportFileProgress(percentFor(sent, 50, 50)) }
+                uploadWithRecovery(to, source, destinationRel, mtime, progress) { sent ->
+                    reportFileProgress(percentFor(sent, 50, 50))
+                }
                 reportFileProgress(100)
                 ensureNotCancelled(isCancelled)
-                to.download(destinationRel, destination)
+                downloadWithRecovery(to, destinationRel, destination, progress, null)
                 if (destination.length() != expectedSize ||
                     !expectedDigest.contentEquals(sha256(destination, isCancelled))
                 ) {
@@ -947,8 +1038,8 @@ class SyncEngine(
                 val backup = previous
                 if (backup != null && previousDigest != null && existing != null) {
                     try {
-                        to.upload(backup, destinationRel, existing.modifiedTime)
-                        to.download(destinationRel, destination)
+                        uploadWithRecovery(to, backup, destinationRel, existing.modifiedTime, progress, null)
+                        downloadWithRecovery(to, destinationRel, destination, progress, null)
                         if (destination.length() != backup.length() ||
                             !previousDigest.contentEquals(sha256(destination))
                         ) {
@@ -970,6 +1061,56 @@ class SyncEngine(
             destination.delete()
             previous?.delete()
         }
+    }
+
+    private fun downloadWithRecovery(
+        provider: StorageProvider,
+        relPath: String,
+        destination: File,
+        progress: Progress?,
+        onProgress: ((Long) -> Unit)?
+    ) {
+        remoteTransfer(provider, progress) {
+            destination.delete()
+            provider.download(relPath, destination, onProgress)
+        }
+    }
+
+    private fun uploadWithRecovery(
+        provider: StorageProvider,
+        source: File,
+        relPath: String,
+        modifiedTime: Long,
+        progress: Progress?,
+        onProgress: ((Long) -> Unit)?
+    ) {
+        remoteTransfer(provider, progress) {
+            provider.upload(source, relPath, modifiedTime, onProgress)
+        }
+    }
+
+    private fun <T> remoteTransfer(provider: StorageProvider, progress: Progress?, operation: () -> T): T {
+        if (provider !== remote) return operation()
+        return RemoteTransferRecovery.run(
+            reconnect = {
+                remote.close()
+                remote.connect()
+            },
+            operation = operation,
+            onTimeout = { attempt, failure, willRetry ->
+                val detail = failure.message ?: failure.javaClass.simpleName
+                if (willRetry) {
+                    progress?.warning(
+                        "Remote transfer timed out on attempt $attempt/${RemoteTransferRecovery.MAX_ATTEMPTS}; " +
+                            "restarting the remote connection before retrying: $detail"
+                    )
+                } else {
+                    progress?.warning(
+                        "Remote transfer failed after $attempt timeout attempts; aborting synchronization: $detail"
+                    )
+                }
+            }
+        )
     }
 
     private fun ensureNotCancelled(isCancelled: () -> Boolean) {

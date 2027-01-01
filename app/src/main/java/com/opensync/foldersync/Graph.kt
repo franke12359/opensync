@@ -3,6 +3,7 @@ package com.opensync.foldersync
 import android.content.Context
 import com.opensync.foldersync.data.AppDatabase
 import com.opensync.foldersync.diagnostics.DiagnosticLogStore
+import com.opensync.foldersync.documentation.DocumentationStore
 import com.opensync.foldersync.sync.SyncManager
 import com.opensync.foldersync.update.AppPrefs
 import java.io.File
@@ -17,6 +18,7 @@ object Graph {
         private set
     lateinit var diagnosticLog: DiagnosticLogStore
         private set
+    internal val documentation = DocumentationStore()
 
     /** Initializes the component and its required state. */
     fun init(context: Context) {

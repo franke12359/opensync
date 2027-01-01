@@ -60,6 +60,28 @@ class SyncEngineSecurityTest {
     }
 
     @Test
+    fun backupFilesWithMatchingSizeAndTimestampAreCountedInsteadOfLoggedIndividually() {
+        val matchingFiles = listOf("first.txt", "second.txt").map { path ->
+            RemoteFile(path, path, false, 4, 2_000)
+        }
+        val source = MemoryProvider(entries = mapOf("" to matchingFiles))
+        val destination = MemoryProvider(entries = mapOf("" to matchingFiles))
+        val entries = mutableListOf<String>()
+        val progress = object : SyncEngine.Progress {
+            override fun update(message: String, done: Int, total: Int) = Unit
+            override fun log(message: String) { entries += message }
+        }
+
+        engine(source, destination, syncMode = SyncMode.BACKUP).run(emptyList(), progress)
+
+        assertEquals(
+            1,
+            entries.count { it.contains("2 file(s)") && it.contains("source and destination size and timestamp match") }
+        )
+        assertTrue(entries.none { it.contains("Not copied 'first.txt'") || it.contains("Not copied 'second.txt'") })
+    }
+
+    @Test
     fun backupProgressReportsDetailedCopyAndVerifiedFileCount() {
         val source = MemoryProvider(
             entries = mapOf("" to listOf(RemoteFile("report.txt", "report.txt", false, 3, 2_000)))
@@ -403,6 +425,28 @@ class SyncEngineSecurityTest {
 
         assertEquals(listOf("report.txt"), destination.uploadedPaths)
         assertTrue(destination.hasContent("report.txt", "local".toByteArray()))
+    }
+
+    @Test
+    fun adjustedFilenameIsLoggedOnlyAsDetailedSyncEntry() {
+        val root = temporaryFolder.newFolder("adjusted-filename-source")
+        File(root, "Müller.txt").writeText("umlaut")
+        val destination = MemoryProvider()
+        val regularEntries = mutableListOf<String>()
+        val detailedEntries = mutableListOf<String>()
+        val progress = object : SyncEngine.Progress {
+            override fun update(message: String, done: Int, total: Int) = Unit
+            override fun log(message: String) { regularEntries += message }
+            override fun logDetail(message: String) { detailedEntries += message }
+        }
+
+        val result = engine(LocalProvider(root.absolutePath), destination, syncMode = SyncMode.BACKUP)
+            .run(emptyList(), progress)
+
+        assertTrue(detailedEntries.single().contains("Adjusted local filename for the portable destination"))
+        assertTrue(detailedEntries.single().contains("'Müller.txt' → 'Mueller~"))
+        assertTrue(regularEntries.none { it.contains("Adjusted local filename for the portable destination") })
+        assertTrue(!result.message.contains("adjusted destination filename"))
     }
 
     @Test

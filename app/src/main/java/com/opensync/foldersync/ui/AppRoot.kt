@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -26,11 +27,17 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -85,8 +92,11 @@ fun AppRoot() {
         if (route != currentRoute) {
             navController.navigate(route) {
                 launchSingleTop = true
-                restoreState = true
-                popUpTo(navController.graph.startDestinationId) { saveState = true }
+                restoreState = route != "pairs"
+                popUpTo(navController.graph.startDestinationId) {
+                    inclusive = route == "pairs"
+                    saveState = route != "pairs"
+                }
             }
         }
     }
@@ -205,7 +215,8 @@ fun AppRoot() {
                 FolderPairsScreen(
                     openDrawer = openDrawer,
                     onAdd = { navController.navigate("pair/0") },
-                    onEdit = { id -> navController.navigate("pair/$id") }
+                    onEdit = { id -> navController.navigate("pair/$id") },
+                    onOpenSyncLog = { pairId, logId -> navController.navigate("logs/$pairId/$logId") }
                 )
             }
             composable("accounts") {
@@ -216,6 +227,19 @@ fun AppRoot() {
                 )
             }
             composable("logs") { SyncLogScreen(openDrawer = openDrawer) }
+            composable(
+                "logs/{pairId}/{logId}",
+                arguments = listOf(
+                    navArgument("pairId") { type = NavType.LongType },
+                    navArgument("logId") { type = NavType.LongType }
+                )
+            ) { entry ->
+                SyncLogScreen(
+                    openDrawer = openDrawer,
+                    pairId = entry.arguments?.getLong("pairId"),
+                    targetLogId = entry.arguments?.getLong("logId")
+                )
+            }
             composable("settings") {
                 SettingsScreen(
                     openDrawer = openDrawer,
@@ -229,8 +253,7 @@ fun AppRoot() {
             ) { entry ->
                 FolderPairEditScreen(
                     pairId = entry.arguments?.getLong("id") ?: 0L,
-                    onBack = { navController.popBackStack() },
-                    onAddAccount = { navController.navigate("account/0") }
+                    onBack = { navController.popBackStack() }
                 )
             }
             composable(
@@ -246,6 +269,7 @@ fun AppRoot() {
     }
 
     UpdatePrompt()
+    StartupPermissionNotice(onOpenSettings = { navigateTo("settings") })
 }
 
 /** Renders the drawer content UI from its current state and forwards user actions to the relevant callbacks. */
@@ -285,6 +309,38 @@ private fun DrawerContent(currentRoute: String?, onNavigate: (String) -> Unit) {
     }
 }
 
+/** Alerts the user at app startup when a supported user-managed permission is missing. */
+@Composable
+private fun StartupPermissionNotice(onOpenSettings: () -> Unit) {
+    val context = LocalContext.current
+    var showNotice by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        showNotice = PermissionUtil.hasMissingUserManagedPermission(context)
+    }
+
+    if (showNotice) {
+        AlertDialog(
+            onDismissRequest = { showNotice = false },
+            title = { Text(stringResource(R.string.startup_permissions_title)) },
+            text = { Text(stringResource(R.string.startup_permissions_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showNotice = false
+                        onOpenSettings()
+                    }
+                ) { Text(stringResource(R.string.startup_permissions_open)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNotice = false }) {
+                    Text(stringResource(R.string.startup_permissions_later))
+                }
+            }
+        )
+    }
+}
+
 /** Renders the section label UI from its current state and forwards user actions to the relevant callbacks. */
 @Composable
 private fun SectionLabel(textRes: Int) {
@@ -308,7 +364,7 @@ private fun DrawerRow(
     NavigationDrawerItem(
         icon = { Icon(icon, contentDescription = null) },
         label = { Text(stringResource(labelRes)) },
-        selected = currentRoute == route,
+        selected = currentRoute == route || (route == "logs" && currentRoute?.startsWith("logs/") == true),
         onClick = { onNavigate(route) },
         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
     )

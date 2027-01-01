@@ -72,12 +72,11 @@ object BackupEmailPolicy {
     /** Formats the run trigger consistently for the report body and subject. */
     fun triggerLabel(isScheduled: Boolean): String = if (isScheduled) "Scheduled" else "Manual"
 
-    /** No-sync diagnostic reports are sent only for verbose scheduled events. */
+    /** No-sync diagnostic reports are sent for every scheduled event that did not start a sync. */
     fun shouldSendNoSyncDiagnosticEmail(
         isScheduled: Boolean,
-        synchronizationStarted: Boolean,
-        conciseLogging: Boolean
-    ): Boolean = isScheduled && !synchronizationStarted && !conciseLogging
+        synchronizationStarted: Boolean
+    ): Boolean = isScheduled && !synchronizationStarted
 
     /** Clears the shared diagnostic history only after both operations completed successfully. */
     fun shouldClearDiagnosticLog(syncSucceeded: Boolean, emailSent: Boolean): Boolean =

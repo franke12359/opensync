@@ -11,18 +11,24 @@ Dokumente. Die App verbindet lokalen Speicher mit Netzwerk- und Cloud-Speichern.
 - **Galerie:** Geräte- und Ordneralben, Vollbildanzeige, Foto- und Videoeditor sowie
   Frame-Aufnahmen. Remote-Medien können abhängig vom Speicheranbieter bearbeitet und zurückgeladen
   werden.
-- **Synchronisierung:** lokale Ordner mit einem anderen lokalen Ordner oder einem Konto im
-  Backup-Modus (nur zum Remote-Ziel, ohne dort Dateien wegen lokaler Löschungen zu entfernen) oder
-  bidirektional abgleichen; Konfliktregeln, Löschoptionen, Filter und WorkManager-Zeitpläne
+- **Synchronisierung:** lokale Ordner mit einem anderen lokalen Ordner oder einem Konto in den
+  Modi Sicherung (Android → Ziel, ohne dort Dateien wegen lokaler Löschungen zu entfernen),
+  Zurück-Sicherung (Remote → Android, ohne Android-Dateien wegen fehlender Remote-Dateien zu
+  löschen) oder bidirektional abgleichen. Pro Ordnerpaar lassen sich Konfliktbehandlung,
+  Versionierung ersetzter Dateien, Löschverhalten, Unterordner, Filter und WorkManager-Zeitpläne
   konfigurieren. Backup-Läufe erhalten ein detailliertes, fortsetzbares Protokoll; optional wird
   der Abschlussbericht über ein konfiguriertes SMTP-Konto versendet, höchstens einmal pro lokalem
   Kalendertag. Bei ausgehenden Einweg-Synchronisierungen werden Dateinamen nur im Zielpfad
-  portabilisiert; geänderte Zielnamen erhalten einen vierstelligen Hash des Quellnamens und Namen
-  über 217 Zeichen werden gekürzt. Zwei-Wege-Läufe ordnen eindeutig normalisierte Namen dem
-  Originalpfad zu; parallele Jobs reservieren Zielverzeichnisse. Das Versionieren ersetzter
-  Zieldateien lässt sich pro Ordnerpaar abschalten, um sie gemäß Konfliktregel zu überschreiben.
+  portabilisiert; geänderte Zielnamen erhalten vier hexadezimale Hashzeichen des Quellnamens und
+  Quellnamen mit mehr als 217 Unicode-Codepunkten werden gekürzt. Zwei-Wege-Läufe ordnen eindeutig
+  normalisierte Namen dem Originalpfad zu; parallele Jobs reservieren Zielverzeichnisse. Das
+  Versionieren ersetzter Zieldateien lässt sich pro Ordnerpaar abschalten, um sie gemäß
+  Konfliktregel zu überschreiben.
   Quellen bleiben unverändert. Details stehen in [SYNC.md](SYNC.md) und
   [ARCHITECTURE.md](ARCHITECTURE.md#namensbehandlung-zielkonflikte-und-grenzen).
+- **WireGuard-Freigabe:** Die Einstellungen erkennen die offizielle WireGuard-App und prüfen bzw.
+  beantragen deren Android-Steuerfreigabe. Die eigentliche Tunnelauswahl und Steuerung ist noch nicht
+  implementiert.
 - **Notizen:** Markdown-Notizen lokal oder auf unterstützten Konten verwalten; Notizen exportieren
   und Notiz-Widgets verwenden.
 - **Tresor:** Dateien in einem passwortgeschützten, verschlüsselten privaten Tresor speichern.
@@ -95,6 +101,13 @@ ein Android-App-Modul (`:app`); die wichtigsten Pakete sind:
 
 ## Bekannte Einschränkungen
 
+- Die alten IPSec-Eingaben sind aus der Kontenoberfläche entfernt; gespeicherte Altwerte bleiben aus
+  Kompatibilitätsgründen erhalten. OpenSync baut weiterhin keinen eigenen VPN-Tunnel auf.
+- Die offizielle WireGuard-App kann externe Start-/Stopp-Befehle erlauben, stellt OpenSync aber keine
+  API zum Auflisten ihrer Tunnel oder zur Bestätigung des Tunnelzustands bereit. Die Einstellungen
+  prüfen nur App-Verfügbarkeit und Android-Steuerfreigabe; Tunnelwahl und Synchronisierungssteuerung
+  sind noch nicht implementiert. Zusätzlich muss in WireGuard „Remote-Steuerung durch Apps erlauben“
+  aktiviert werden.
 - Die Tests liegen in `app/src/test`; ein Android-Instrumentierungstestverzeichnis
   (`app/src/androidTest`) ist derzeit nicht vorhanden. Ein Geräte-/Emulator-Test ist daher nicht
   durch die Unit-Tests ersetzt.

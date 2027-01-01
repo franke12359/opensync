@@ -48,12 +48,10 @@ class ExplorerRepository(private val context: Context) {
         is ExplorerLocation.Remote -> {
             val account = db.accountDao().getById(loc.accountId)
                 ?: throw IllegalStateException("Account not found")
-            val activityLog: ((String) -> Unit)? = if (account.type == AccountType.FTP || account.type == AccountType.FTPS) {
-                { message: String -> Graph.diagnosticLog.append("File explorer: $message") }
-            } else {
-                null
+            val activityLog: (String) -> Unit = { message ->
+                Graph.diagnosticLog.append("File explorer: $message")
             }
-            ProviderFactory.forAccount(account, "", onFtpActivity = activityLog)
+            ProviderFactory.forAccount(account, "", onActivityLog = activityLog)
         }
     }
 
@@ -97,6 +95,11 @@ class ExplorerRepository(private val context: Context) {
     /** Deletes the item from the selected storage. */
     suspend fun delete(items: List<RemoteFile>) = op { provider ->
         for (item in items) FileOps.deleteTree(provider, item.relPath, item.isDirectory)
+    }
+
+    /** Counts all files that would be removed by recursively deleting [item]. */
+    suspend fun countFilesRecursively(item: RemoteFile): Long = op { provider ->
+        if (item.isDirectory) FileOps.countFilesTree(provider, item.relPath) else 0L
     }
 
     /** Upload a local [src] file into [destDir] on the current location under [name]. */

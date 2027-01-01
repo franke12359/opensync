@@ -3,7 +3,6 @@ import org.gradle.api.tasks.Copy
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
@@ -18,13 +17,13 @@ val appVersionCode = versionProps.getProperty("versionCode")?.trim()?.toInt()
 val appVersionName = versionProps.getProperty("versionName")?.trim()
     ?: error("versionName must be defined in version.properties")
 
-val generatedReadmeAssets = layout.buildDirectory.dir("generated/readmeAssets").get().asFile
-val copyReadmeAsset = tasks.register<Copy>("copyReadmeAsset") {
+val generatedDocumentationAssets = layout.buildDirectory.dir("generated/documentationAssets").get().asFile
+val copyDocumentationAssets = tasks.register<Copy>("copyDocumentationAssets") {
     from(rootProject.files(
         "README.md", "README.en.md", "README.da.md",
         "ARCHITECTURE.md", "SYNC.md", "security.md", "agents.md", "RELEASING.md"
     ))
-    into(generatedReadmeAssets)
+    into(generatedDocumentationAssets)
 }
 
 // Optional release signing. Create keystore.properties (git-ignored) to sign releases with
@@ -37,7 +36,7 @@ val keystoreProps = Properties().apply {
 android {
     namespace = "com.opensync.foldersync"
     compileSdk = 35
-    sourceSets.getByName("main").assets.srcDir(generatedReadmeAssets)
+    sourceSets.getByName("main").assets.directories.add(generatedDocumentationAssets.absolutePath)
 
     defaultConfig {
         applicationId = "com.opensync.foldersync"
@@ -76,9 +75,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
     buildFeatures {
         compose = true
     }
@@ -99,7 +95,7 @@ android {
 }
 
 tasks.named("preBuild").configure {
-    dependsOn(copyReadmeAsset)
+    dependsOn(copyDocumentationAssets)
 }
 
 dependencies {
